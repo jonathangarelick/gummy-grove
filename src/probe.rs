@@ -359,12 +359,15 @@ pub fn bake(s: &Scene, l: &Light, stop: &(dyn Fn() -> bool + Sync)) -> Option<Ba
         if stop() { return None; }
         for ((i, _), c) in live.iter().zip(&more) { if open[*i as usize] { main[*i as usize] = *c; } } mend(&mut main, &holes);
     }
+    // an alley as dark as a real one would be is no fun: by day, whatever has a hundredth of the light of an open field gets ten times as much, and what has half of it a little more
+    let (most, kind) = (bright(&field(pal)) / pal.fill, 0.5 - 0.3 * pal.night * pal.night);
+    for m in &mut main { let k = (most / bright(m).clamp(most * 0.005, most)).powf(kind) * pal.fill; for e in m.iter_mut() { *e = (e.xyz() * k).extend(e.w); } }
     // lay it out the way the texture wants it: light and weight, then lamps and sky, all times the weight so that the sampler can mix them
     let px = spread(DEPTH, 8, |r| r.flat_map(|z| {
         let (side, z) = (z / BLOCK, z % BLOCK); let (main, lamp, open) = (&main, &lamp, &open); let f = side % 6;
         (0..PLANE).map(move |c| {
             let (x, y) = (c % N[0], c / N[0]); let at = if z < N[2] { z * PLANE + c } else if x < s.rooms.len() * ROOM[0] && y < ROOM[1] { BIG + x / ROOM[0] * SMALL + ((z - N[2]) * ROOM[1] + y) * ROOM[0] + x % ROOM[0] } else { return [0; 4] };
-            let (m, w) = (main[at][f], if open[at] { 1.0 } else { GUESS }); (if side < 6 { (m.xyz() * pal.fill).extend(1.0) } else { lamp[at][f].xyz().extend(m.w) } * w).to_array().map(half)
+            let (m, w) = (main[at][f], if open[at] { 1.0 } else { GUESS }); (if side < 6 { m.xyz().extend(1.0) } else { lamp[at][f].xyz().extend(m.w) } * w).to_array().map(half)
         })
     }).collect());
     let glare = main.iter().zip(&lamp).map(|(a, b)| bright(a) + bright(b)).collect();

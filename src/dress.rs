@@ -1178,8 +1178,8 @@ impl Dress<'_> {
             let mut rng = dice(c, 52); let under = cell.kind == Kind::Under;
             if !self.dark(v3(m.x, y + 2.6, m.y), if under { 8.0 } else { 13.4 }) { continue; }
             if under {
-                let p = v3(m.x, y + 2.75, m.y); wire(self.k, WIRE, 0.008, p, p - Vec3::Y * 0.2, 0.0, 1); bead(self.k, LAMP, v3(0.05, 0.065, 0.05), p - Vec3::Y * 0.26, true);
-                self.lamps.push(Lamp { pos: p - Vec3::Y * 0.36, color: Lamp::WARM * 0.7, day: false }); continue;
+                let p = v3(m.x, y + 2.75, m.y); wire(self.k, WIRE, 0.008, p, p - Vec3::Y * 0.2, 0.0, 1); bead(self.k, LAMP.glow(0.4), v3(0.05, 0.065, 0.05), p - Vec3::Y * 0.26, true); // nobody has ever switched it off
+                self.lamps.push(Lamp { pos: p - Vec3::Y * 0.36, color: Lamp::WARM * 0.3, day: true }); continue;
             }
             for f in self.look[c].clone() {
                 let fr = &self.t.fronts[f]; if !fr.street { continue; } let at = |f: &crate::town::Front, t: f32| f.x0 + (f.x1 - f.x0) * t; let mut done = false;

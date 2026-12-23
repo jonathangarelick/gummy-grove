@@ -163,7 +163,7 @@ impl Grid {
     fn cell(&self, x: i32, z: i32) -> &[u16] { let k = (z * GN + x) as usize; &self.item[self.start[k] as usize..self.start[k + 1] as usize] }
 }
 
-/// A light bulb. `day` ones hang indoors and are always on; the rest come on at dusk.
+/// A light bulb. `day` ones hang indoors and in passages and are always on; the rest come on at dusk.
 #[derive(Clone, Copy)]
 pub struct Lamp { pub pos: Vec3, pub color: Vec3, pub day: bool }
 impl Lamp {
