@@ -179,7 +179,7 @@ impl Scene {
             let m = c / (area * 2.0) * if c.dot(Vec3::from(q[0].nrm)) < 0.0 { -1.0 } else { 1.0 }; let mid = (p[0] + p[1] + p[2]) / 3.0 + m * 0.25;
             // a window pane is two triangles that share an edge: one light for both
             let whole = i.get(n * 3 + 3..n * 3 + 6).is_some_and(|g| g[0] == f[0] && g[1] == f[2]); let e = (1.0 - hex[3] as f32 / 255.0, q[0].mat[3] as f32 / 255.0);
-            let pane = (whole && area > 0.06 && e.0 + e.1 > 0.02).then(|| Pane { p: (p[0] + p[2]) * 0.5 + m * 0.05, n: m, dusk: Vec3::new(1.0, 0.7, 0.36) * (3.2 * e.0 * area * 2.0), day: own * (6.0 * e.1 * area * 2.0) });
+            let pane = (whole && area > 0.06 && e.0 + e.1 > 0.02).then(|| Pane { p: (p[0] + p[2]) * 0.5 + m * 0.05, n: m, dusk: Vec3::new(1.0, 0.6, 0.26) * (3.2 * e.0 * area * 2.0), day: own * (6.0 * e.1 * area * 2.0) });
             Some((p, Tri { n: m, colour: own.min(Vec3::splat(0.85)), room: rooms.iter().position(|r| r.holds(mid)).map_or(255, |r| r as u8) }, pane))
         }).collect());
         let panes: Vec<Pane> = parts.iter_mut().filter_map(|p| p.2.take()).collect(); let (corner, tris): (Vec<_>, Vec<_>) = parts.into_iter().map(|p| (p.0, p.1)).unzip();

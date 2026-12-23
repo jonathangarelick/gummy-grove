@@ -400,7 +400,7 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
         float curv = dot(nb[1] - nb[0], rgt) + dot(nb[2] - nb[3], up);
         col = col * (1.0 - saturate(-curv * 1.3) * 0.5) + saturate(curv * 1.3) * lvl * (0.07 + 0.6 * f0);
     }
-    col += gE.read(px).rgb;
+    float3 glow = gE.read(px).rgb; col += glow * pow(glow / max(max(glow.r, max(glow.g, glow.b)), 1e-4), float3(0.7));   // film bleaches bright things, so what shines starts out purer
     col = applyFog(col, cam, rd, dist, G);
     o.color = float4(clean(col), 1.0); o.lin = dist; return o;
 }
