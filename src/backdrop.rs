@@ -583,7 +583,7 @@ fn quay(rng: &mut Rng, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<S
     let (dark, stone) = (mat(L_CONC, 0x55534f, 0.0, 0.0), CONC.shade(1.08));
     fan(k, GROUND, 58.0, 79.5, -end, end, 32, -0.01); arc(k, stone, 79.2, 79.6, -end, end, -0.004); arc(k, dark, 79.6, 79.85, -end, end, -0.008);
     arc(k, MOSAIC.tile(0.25), 79.85, 89.5, -end, end, -0.01); arc(k, dark, 89.5, 89.75, -end, end, -0.008); arc(k, stone, 89.75, r + 0.6, -end, end, -0.004);
-    k.quad(SAND, v3(-420.0, SEABED, r + 600.0), v3(420.0, SEABED, r + 600.0), v3(420.0, SEABED, r - 60.0), v3(-420.0, SEABED, r - 60.0));
+    let bed = [v3(-420.0, SEABED, r + 600.0), v3(420.0, SEABED, r + 600.0), v3(420.0, SEABED, r - 60.0), v3(-420.0, SEABED, r - 60.0)]; k.quad4(SHORE.shade(0.7), bed, bed.map(|p| v2(p.x, p.z)));
     for i in 0..36 { // the quay wall, green where the tide reaches, with old tyres for the boats
         let (a, b) = (-BAY + 2.0 * BAY * i as f32 / 36.0, -BAY + 2.0 * BAY * (i + 1) as f32 / 36.0); let m = (a + b) * 0.5;
         for (m, r, y0, y1) in [(CONC, r + 0.5, -5.4, 0.0), (dark.tint(0x5c6a4c), r + 0.515, -1.5, -0.1), (stone, r + 0.6, -0.26, -0.004)] {
