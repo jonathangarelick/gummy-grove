@@ -5,6 +5,7 @@ use crate::tex::*;
 use crate::town::{Front, Kind, Town, D4, N};
 use crate::world::{Lamp, Rng, Solid};
 use glam::{Mat4, Vec2, Vec3};
+use std::collections::HashSet;
 use std::f32::consts::{PI, TAU};
 
 /// Sweet colours: strawberry, orange, lemon, mint, blueberry, grape, bubble gum, cream.
@@ -71,7 +72,7 @@ impl Site<'_> {
     fn solid(&mut self, s: Solid) { self.solids.push(s); self.index(self.solids.len() - 1); }
     /// Is there nothing solid within `rad` of a point between two heights?
     fn free(&self, p: Vec2, rad: f32, y0: f32, y1: f32) -> bool {
-        (0..9).all(|n| {
+        (if rad < 0.02 { 8 } else { 0 }..9).all(|n| {
             let q = if n == 8 { p } else { p + Vec2::from_angle(n as f32 * TAU / 8.0) * rad };
             !self.near[(gi(q.y) * GN + gi(q.x)) as usize].iter().any(|&i| { let c = &self.solids[i as usize]; y1 > c.y0 && y0 < c.top_at(q) && c.holds(q) })
         })
@@ -150,13 +151,11 @@ impl Top {
             return false;
         }
         if !blocks || !self.live { return true; }
-        let (nx, nz) = ((s.x * 2.0).ceil() as usize, (s.y * 2.0).ceil() as usize); let mut open = vec![false; nx * nz]; let mut left = 0;
-        for j in 0..nz {
-            for i in 0..nx {
-                let (x, z) = (i as f32 * 0.5 + 0.25, j as f32 * 0.5 + 0.25); let c = [x, x, z, z];
-                if !meet(&c, &r, self.walk) && !self.busy.iter().any(|b| meet(&c, b, self.walk)) { open[j * nx + i] = true; left += 1; }
-            }
+        let (nx, nz) = ((s.x * 2.0).ceil() as usize, (s.y * 2.0).ceil() as usize); let mut open = vec![true; nx * nz]; let to = |v: f32, n: usize| ((v * 2.0 - 0.5).ceil().max(0.0) as usize).min(n);
+        for b in self.busy.iter().chain([&r]) {
+            for j in to(b[2] - self.walk, nz)..to(b[3] + self.walk, nz) { open[j * nx + to(b[0] - self.walk, nx)..j * nx + to(b[1] + self.walk, nx)].fill(false); }
         }
+        let left = open.iter().filter(|&&o| o).count();
         let cell = |g: &Vec2| ((g.y * 2.0).max(0.0) as usize).min(nz - 1) * nx + ((g.x * 2.0).max(0.0) as usize).min(nx - 1);
         let Some(start) = self.gates.first().map(cell).or(open.iter().position(|&o| o)).filter(|&c| open[c]) else { return false };
         let mut q = vec![start]; let mut todo = open.clone(); todo[start] = false; let mut n = 0;
@@ -265,44 +264,46 @@ fn ways(s: &mut Site, tops: &mut [Top]) {
     let of: Vec<usize> = (0..n).map(|a| root(&mut of, a)).collect(); let mut size = vec![0; n]; let mut got = vec![false; n];
     for a in 0..n { size[of[a]] += tops[a].w * tops[a].d; if low[a] { got[of[a]] = true; } }
     // everything one could build: (kind, wall, other wall, where)
-    let mut can: Vec<(u8, usize, usize, Vec2)> = Vec::new();
+    let mut can: Vec<(u8, usize, usize, Vec2, f32)> = Vec::new(); let mut facing = vec![Vec::new(); N * N];
+    for (n, f) in s.t.fronts.iter().enumerate() { if f.top && f.open { facing[f.cell.1 as usize * N + f.cell.0 as usize].push(n); } }
     for (a, f) in s.t.fronts.iter().enumerate() {
         if !f.top { continue; } let rise = f.y1 - f.g0; let m = f.at((f.x0 + f.x1) * 0.5, 0.0, 0.0); let m = v2(m.x, m.z); if m.y > 60.0 { continue; }
         if f.g0 == f.g1 && f.y0 < f.g0 + 0.3 && rise > 1.6 && rise < 3.75 {
             if f.open {
-                if s.t.cell(f.cell.0, f.cell.1).kind == Kind::Open { can.push((1, a, a, m)); }
-            } else if lot(s.t, f.cell.0, f.cell.1).is_some_and(|b| (tops[b].y - f.g0).abs() < 0.01) { can.push((2, a, a, m)); }
+                if s.t.cell(f.cell.0, f.cell.1).kind == Kind::Open { can.push((1, a, a, m, 0.0)); }
+            } else if lot(s.t, f.cell.0, f.cell.1).is_some_and(|b| (tops[b].y - f.g0).abs() < 0.01) { can.push((2, a, a, m, 0.0)); }
         }
         if f.open && f.side < 2 {
-            for (b, h) in s.t.fronts.iter().enumerate() {
-                if h.top && h.open && h.cell == f.cell && h.side == f.side + 2 && (h.y1 - f.y1).abs() < 0.75 && h.y1.min(f.y1) - f.g0.max(f.g1) > 2.5 { can.push((0, a, b, m)); }
+            for &b in &facing[f.cell.1 as usize * N + f.cell.0 as usize] {
+                let h = &s.t.fronts[b]; if h.side == f.side + 2 && (h.y1 - f.y1).abs() < 0.75 && h.y1.min(f.y1) - f.g0.max(f.g1) > 2.5 { can.push((0, a, b, m, 0.0)); }
             }
         }
     }
-    let (mut done, mut count): (Vec<(u8, Vec2)>, [usize; 3]) = (Vec::new(), [0; 3]); let most = [20, 34, 16];
+    let mut count = [0; 3]; let most = [20, 34, 16];
     while !can.is_empty() {
-        let score = |c: &(u8, usize, usize, Vec2)| {
+        let score = |c: &(u8, usize, usize, Vec2, f32)| {
             let (a, b) = (of[s.t.fronts[c.1].lot], of[s.t.fronts[c.2].lot]); if count[c.0 as usize] >= most[c.0 as usize] { return -99.0; }
             let gain = match c.0 {
                 0 => match (got[a], got[b]) { (true, false) => size[b], (false, true) => size[a], (true, true) => if a == b { 0 } else { 3 }, _ => return -99.0 },
                 1 => if got[a] { 0 } else { size[a] },
                 _ => { let f = &s.t.fronts[c.1]; let g = lot(s.t, f.cell.0, f.cell.1).map_or(false, |l| got[of[l]]); if !g { return -99.0; } if got[a] { 0 } else { size[a] } }
             };
-            let crowd: f32 = done.iter().map(|d| { let r = if d.0 == c.0 { 11.0 } else { 4.0 }; (1.0 - d.1.distance(c.3) / r).max(0.0) * 14.0 }).sum();
-            [6.0, 5.0, 1.0][c.0 as usize] + gain.min(18) as f32 * 0.7 - crowd - c.3.distance(v2(0.0, -5.0)) * 0.05
+            [6.0, 5.0, 1.0][c.0 as usize] + gain.min(18) as f32 * 0.7 - c.4 - c.3.distance(v2(0.0, -5.0)) * 0.05
         };
         let (at, best) = can.iter().map(score).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap(); if best < 0.0 { break; }
-        let (kind, a, b, m) = can.swap_remove(at);
+        let (kind, a, b, m, _) = can.swap_remove(at);
         if if kind == 0 { plank(s, tops, a, b) } else { climb(s, tops, a) } {
-            done.push((kind, m)); count[kind as usize] += 1; for f in [a, b] { got[of[s.t.fronts[f].lot]] = true; } }
+            for c in &mut can { let r = if c.0 == kind { 11.0 } else { 4.0 }; c.4 += (1.0 - m.distance(c.3) / r).max(0.0) * 14.0; } count[kind as usize] += 1;
+            for f in [a, b] { got[of[s.t.fronts[f].lot]] = true; } }
     }
     // who can stand on what (you jump higher than a bear), and where a neighbour must be able to step across
     let mut q: Vec<usize> = (0..n).filter(|&a| got[of[a]]).collect(); for &a in &q { tops[a].live = true; }
-    while let Some(a) = q.pop() { for &(x, b, ..) in &next { if x == a && !tops[b].live && tops[b].y - tops[a].y < 3.6 { tops[b].live = true; q.push(b); } } }
-    let mut seen: Vec<(usize, usize)> = Vec::new();
+    let mut beside = vec![Vec::new(); n]; for &(a, b, ..) in &next { beside[a].push(b); }
+    while let Some(a) = q.pop() { for &b in &beside[a] { if !tops[b].live && tops[b].y - tops[a].y < 3.6 { tops[b].live = true; q.push(b); } } }
+    let mut seen = HashSet::new();
     for &(a, b, x, z, k) in &next {
-        if (tops[a].y - tops[b].y).abs() < 1.7 && !seen.contains(&(a, b)) {
-            seen.push((a, b)); let t = &mut tops[a]; let (i, j) = ((x - D4[k].0) as usize - t.o.0, (z - D4[k].1) as usize - t.o.1); let m = v2(t.xs[i] + t.xs[i + 1], t.zs[j] + t.zs[j + 1]) * 0.5;
+        if (tops[a].y - tops[b].y).abs() < 1.7 && seen.insert((a, b)) {
+            let t = &mut tops[a]; let (i, j) = ((x - D4[k].0) as usize - t.o.0, (z - D4[k].1) as usize - t.o.1); let m = v2(t.xs[i] + t.xs[i + 1], t.zs[j] + t.zs[j + 1]) * 0.5;
             let h = v2(t.xs[i + 1] - m.x, t.zs[j + 1] - m.y) - 0.7; t.gates.push(m + v2(D4[k].0 as f32, D4[k].1 as f32) * h);
         }
     }
