@@ -18,6 +18,7 @@ mod tex;
 mod town;
 mod ui;
 mod world;
+mod yards;
 
 use game::{Game, Input, Results, Screen, State, Stats};
 use glam::Vec3;

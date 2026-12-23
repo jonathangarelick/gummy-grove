@@ -24,6 +24,14 @@ pub const BARS: Mat = mat(L_METAL, 0x45484d, 0.5, 0.8);
 pub const LAMP: Mat = mat(L_FLAT, 0xfff0d0, 0.4, 0.0).night(1.0);
 pub const GROUND: Mat = mat(L_GROUND, 0xffffff, 0.0, 0.0).tile(1.0 / 6.0);
 pub const GRASS: Mat = mat(L_GRASS, 0xffffff, 0.0, 0.0).tile(0.04);
+/// Glazed wall tiles, to be tinted.
+pub const TILES: Mat = mat(L_PLASTER, 0xffffff, 0.2, 0.0);
+/// Portuguese pavement: waves of black and white stones.
+pub const MOSAIC: Mat = mat(L_CONC, 0xe8e4da, 0.0, 0.0);
+/// Leaves, to be tinted.
+pub const LEAF: Mat = mat(L_FLAT, 0x3f6a2a, 0.75, 0.0);
+pub const BARK: Mat = mat(L_WOOD, 0x6b5a48, 0.0, 0.0);
+pub const PVC: Mat = mat(L_FLAT, 0xcfcabd, 0.45, 0.0);
 pub const PL: [u32; 12] = [0x2f9c95, 0xd9a441, 0xd4705f, 0x4f8fca, 0x86c5a4, 0xc45f42, 0xe6dfd0, 0x9a82bd, 0xdf82a6, 0x7aa957, 0xf0c24a, 0x5bb0c0];
 pub const DOORS: [u32; 5] = [0x3d6f9c, 0x4d7a52, 0x8a4a32, 0x6b6f76, 0xd8d2c4];
 pub const CARS: [u32; 6] = [0xd8d2c4, 0x9c2b22, 0x2d5c8a, 0xc9b06a, 0x3a3d40, 0x5a2a16];

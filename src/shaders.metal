@@ -262,7 +262,7 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
         }
         sa = acc / ws;
     }
-    float shadow = sa.x, ao = sa.y;
+    float shadow = sa.x, ao = 0.3 + 0.7 * sqrt(sa.y);
     bool vm = d > 0.9;
     if (vm) { shadow = G.post2.w; ao = 1.0; }
     float3 Ls = G.sunDir.xyz, tint = float3(1.0);
@@ -280,7 +280,7 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
     float3 col = shade(N, V, Ls, diff, f0, rough) * sun * shadow * tint;
     float3 amb = mix(float3(luma(G.ambient.rgb)), G.ambient.rgb, 0.72);
     float3 bounce = G.skyBot.rgb * 0.3 + sun * float3(0.085, 0.075, 0.062) * saturate(Ls.y);
-    float3 irr = mix(bounce, amb, N.y * 0.5 + 0.5);
+    float3 irr = mix(bounce, amb, N.y * 0.5 + 0.5) * 1.3;
     col += diff * irr * ao;
     float3 R = reflect(rd, N);
     float3 env = mix(sky(R, G, false), irr, saturate(rough * 1.15));

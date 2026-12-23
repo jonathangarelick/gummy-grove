@@ -252,6 +252,10 @@ pub struct Rect { pub u0: f32, pub v0: f32, pub u1: f32, pub v1: f32, pub aspect
 pub struct Atlas {
     pub size: usize, pub px: Vec<u8>,
     pub tags: Vec<Rect>, pub signs: Vec<Rect>,
+    /// Faded paper posters, upright, two by three.
+    pub posters: Vec<Rect>,
+    /// White on nothing, to be tinted: water running down from above, dirt splashed up from below, soot, moss.
+    pub stains: [Rect; 4],
     pub bear: Rect, pub king: Rect, pub mural: Rect, pub crate_label: Rect, pub shield: Rect, pub splat: Rect, pub white: Rect,
 }
 pub const TAGS: [&str; 9] = ["VIVA O REI GUMMY", "GUMMY LIVRE", "DOCE OU MORTE", "PAZ, AMOR E JUJUBA", "URSO NÃO DORME", "JUJUBA 4EVER", "DOCE DEMAIS!", "CUIDADO: URSO BRAVO", "O AÇÚCAR É NOSSO"];
@@ -319,7 +323,7 @@ pub fn build_atlas(f: &Fonts) -> Atlas {
     let mut white = Canvas::new(16, 16); white.rect(0.0, 0.0, 16.0, 16.0, [255, 255, 255, 255]);
     let (bear, king, mural_r, crate_label, shield_r, splat_r, white_r) = (place(&mut atlas, &bear_c), place(&mut atlas, &king_c), place(&mut atlas, &mural), place(&mut atlas, &label), place(&mut atlas, &shield), place(&mut atlas, &splat), place(&mut atlas, &white));
     atlas.premultiply();
-    Atlas { size, px: atlas.px, tags, signs, bear, king, mural: mural_r, crate_label, shield: shield_r, splat: splat_r, white: white_r }
+    Atlas { size, px: atlas.px, tags, signs, posters: vec![white_r; 6], stains: [splat_r; 4], bear, king, mural: mural_r, crate_label, shield: shield_r, splat: splat_r, white: white_r }
 }
 
 #[derive(Copy, Clone)]

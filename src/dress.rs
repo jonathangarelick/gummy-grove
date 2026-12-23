@@ -1,4 +1,4 @@
-//! What people hang on, put on and string between the houses.
+//! What people hang on their walls, stand at their doors and string across the alleys.
 use crate::mesh::Kit;
 use crate::tex::Atlas;
 use crate::town::Town;

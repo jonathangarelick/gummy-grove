@@ -4,7 +4,7 @@ use crate::mesh::{Kit, Mesh};
 use crate::nav::Nav;
 use crate::tex::Atlas;
 use crate::town::Town;
-use crate::{arena, backdrop, dress};
+use crate::{arena, backdrop, dress, yards};
 use glam::{Vec2, Vec3, Vec4};
 
 pub const ARENA_R: f32 = 90.0;
@@ -233,6 +233,8 @@ impl World {
         self.town.build(at, &mut k, &mut dk, &mut self.solids, &mut self.static_lamps);
         k.origin(); dk.origin();
         self.cake(at, &mut k, &mut dk);
+        yards::build(&mut self.town, at, &mut k, &mut dk, &mut self.solids, &mut self.static_lamps);
+        k.origin(); dk.origin();
         dress::build(&mut self.town, at, &mut k, &mut dk, &mut self.solids, &mut self.static_lamps);
         k.origin(); dk.origin();
         backdrop::build(&self.town, at, &mut k, &mut dk, &mut self.solids, &mut self.static_lamps, &mut self.static_statues);
