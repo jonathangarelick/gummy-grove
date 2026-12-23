@@ -62,7 +62,9 @@ impl Game {
         if straight.1 > 45.0 || !sees(straight.0) {
             let Some((way, far)) = w.nav.ahead(pp, 45.0) else { if self.lead.is_none() { self.lead = Some(straight); } return }; // in mid-air: it stays where it was
             to = (way[way.len().min(5) - 1] + Vec3::Y * 1.2, far);
-            for p in way.iter().skip(4).step_by(2) { let p = *p + Vec3::Y * 1.2; if sees(p) { to.0 = p; hidden = 0; } else { hidden += 1; if hidden > 2 { break; } } }
+            for &p in way.iter().skip(4).step_by(2) { // as far as one can see and walk in a straight line
+                let q = p + Vec3::Y * 1.2; if sees(q) && w.way_blocked(pp + Vec3::Y * 0.7, p + Vec3::Y * 0.7) < 0.0 { to.0 = q; hidden = 0; } else { hidden += 1; if hidden > 2 { break; } }
+            }
         }
         self.lead = Some(match self.lead { Some((p, _)) if p.distance(to.0) < 30.0 => (p.lerp(to.0, 0.45), to.1), _ => to }); // it glides from one to the next
     }

@@ -225,7 +225,10 @@ impl World {
         true
     }
     /// First point (0..1) where the segment a→b enters something solid, or -1. Bullets and line of sight.
-    pub fn seg_blocked(&self, a: Vec3, b: Vec3) -> f32 {
+    pub fn seg_blocked(&self, a: Vec3, b: Vec3) -> f32 { self.first(a, b, true) }
+    /// The same for somebody walking, whom chairs and railings stop as well.
+    pub fn way_blocked(&self, a: Vec3, b: Vec3) -> f32 { self.first(a, b, false) }
+    fn first(&self, a: Vec3, b: Vec3, gaps: bool) -> f32 {
         let d = b - a; let (mut best, mut t0) = (f32::MAX, 0.0f32);
         let cell = |v: f32| (v / GS).floor() as i32 + GN / 2; let (mut x, mut z) = (cell(a.x), cell(a.z)); let (ex, ez) = (cell(b.x), cell(b.z));
         let (sx, sz) = (if d.x > 0.0 { 1 } else { -1 }, if d.z > 0.0 { 1 } else { -1 });
@@ -233,7 +236,7 @@ impl World {
         for _ in 0..400 {
             let tx = if d.x.abs() < 1e-9 { f32::MAX } else { (edge(x, sx) - a.x) / d.x }; let tz = if d.z.abs() < 1e-9 { f32::MAX } else { (edge(z, sz) - a.z) / d.z };
             let t1 = tx.min(tz).min(1.0);
-            if (0..GN).contains(&x) && (0..GN).contains(&z) { for &i in self.grid.cell(x, z) { let c = &self.solids[i as usize]; if c.open { continue; } if let Some(t) = c.enter(a, d) { if t < best { best = t; } } } }
+            if (0..GN).contains(&x) && (0..GN).contains(&z) { for &i in self.grid.cell(x, z) { let c = &self.solids[i as usize]; if gaps && c.open { continue; } if let Some(t) = c.enter(a, d) { if t < best { best = t; } } } }
             if best <= t1 + 1e-6 || (x == ex && z == ez) || t1 >= 1.0 { break; }
             t0 = t0.max(t1); if tx < tz { x += sx; } else { z += sz; }
         }

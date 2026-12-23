@@ -1024,7 +1024,7 @@ impl<'a> Walk<'_, 'a> {
             // two looks at whatever is there tell which way it runs
             let (q, y) = (t.centre(i, j), self.level(i, j));
             let (u, s) = ([v2(0.0, -1.0), v2(1.0, 0.0), v2(0.0, 1.0), v2(-1.0, 0.0)][d], [v2(1.0, 0.0), v2(0.0, 1.0), v2(-1.0, 0.0), v2(0.0, -1.0)][d]);
-            let look = |o: f32| { let a = v3(q.x + s.x * o, y + 0.4, q.y + s.y * o); let f = self.w.seg_blocked(a, a + v3(u.x, 0.0, u.y) * 4.4); if f < 0.0 { 99.0 } else { f * 4.4 } };
+            let look = |o: f32| { let a = v3(q.x + s.x * o, y + 0.4, q.y + s.y * o); let f = self.w.way_blocked(a, a + v3(u.x, 0.0, u.y) * 4.4); if f < 0.0 { 99.0 } else { f * 4.4 } };
             let (l, r) = (look(-0.6), look(0.6)); if l.max(r) > 4.4 || (l - r).abs() > 0.7 { continue; }
             let (m, n) = (q + u * (l + r) * 0.5, -(u * 1.2 - s * (r - l))); walls.push((v3(m.x, y, m.y), n.x.atan2(n.y)));
         } }
@@ -1070,7 +1070,7 @@ impl<'a> Walk<'_, 'a> {
                 // from the middle to whatever stands at either side, and once more when it is clear which way the alley runs
                 let q = c + v * shift;
                 let ray = |u: Vec2, s: f32, e: f32, h: f32| {
-                    let a = v3(q.x - u.y * e, y + h, q.y + u.x * e); let f = self.w.seg_blocked(a, a + v3(u.x, 0.0, u.y) * s * 3.0); if f < 0.0 { 9.0 } else { f * 3.0 }
+                    let a = v3(q.x - u.y * e, y + h, q.y + u.x * e); let f = self.w.way_blocked(a, a + v3(u.x, 0.0, u.y) * s * 3.0); if f < 0.0 { 9.0 } else { f * 3.0 }
                 };
                 let look = |u: Vec2| [-1.0, 1.0].map(|s| [(-0.55, 0.3), (0.55, 0.3), (-0.55, 1.1), (0.55, 1.1), (0.0, 0.7)].map(|(e, h)| ray(u, s, e, h))); let [l, r] = look(u);
                 let u = (u - v * ((r[1] - r[0] - l[1] + l[0]) / 2.2)).normalize();
