@@ -7,10 +7,11 @@ use crate::world::{Lamp, Rng, Solid, Statue, ARENA_R, BAY, SEABED, WATER_Y};
 use glam::{Mat4, Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
+/// What the land is made of. All in one texture, so that one can fade into the next.
 const EARTH: Mat = mat(L_SAND, 0xc09a7c, 0.0, 0.0).tile(0.09);
-const SHORE: Mat = mat(L_SAND, 0xfff2d8, 0.0, 0.0).tile(0.09);
-const WOODS: Mat = mat(L_GRASS, 0xb4cc8a, 0.0, 0.0).tile(0.09);
-const ROCK: Mat = mat(L_SAND, 0xc6c8e8, 0.0, 0.0).tile(0.09);
+const SHORE: Mat = EARTH.tint(0xfff2d8);
+const WOODS: Mat = EARTH.tint(0x86a866);
+const ROCK: Mat = EARTH.tint(0xc6c8e8);
 const GREENS: [u32; 8] = [0x7f9e3e, 0x5f8a34, 0x4a7a30, 0x3f7038, 0x558048, 0x93ac4c, 0x3a6430, 0x6b9a44];
 /// Trees in flower: sugar pink, lemon and grape.
 const BLOOM: [u32; 4] = [0xeea2c8, 0xf4cc48, 0xb98ad4, 0xf4d8e6];
@@ -26,6 +27,7 @@ pub fn build(t: &Town, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<S
     quay(&mut rng, at, k, dk, solids, lamps);
     ground(t, k);
     summit(k, &mut taken, statues);
+    landmarks(k, &mut taken);
     let peaks = morros(&mut rng, k, &mut taken);
     cable_car(k, [v3(-224.0, land(-224.0, 128.0), 128.0), peaks[3], peaks[2]]);
     beaches(&mut rng, k, &mut taken);
@@ -65,17 +67,19 @@ fn skin(k: &mut Kit, w: usize, h: usize, f: impl Fn(usize, usize) -> (Vec3, Vec2
 }
 /// One triangle, counter-clockwise seen from the front.
 fn tri(k: &mut Kit, m: Mat, p: [Vec3; 3]) { let n = (p[1] - p[0]).cross(p[2] - p[0]); let i = p.map(|p| vert(k, &m, p, n, v2(p.x + p.z, p.y))); k.m.i.extend_from_slice(&i); }
-/// A lump of leaves or rock: a ragged cap over rings of `n` corners, darker towards the ground. `whole` ones are closed below.
+/// A lump of leaves or rock: a ragged cap over rings of `n` corners, darker towards the ground. `whole` ones hang free and are closed below, the others hug the slope.
 fn lump(k: &mut Kit, rng: &mut Rng, m: Mat, p: Vec3, r: Vec3, n: u32, whole: bool) {
-    let (b, turn) = (k.m.v.len() as u32, rng.r(0.0, TAU)); let uv = |d: Vec3| v2(d.x + d.y * 0.6, d.z - d.y * 0.6);
-    let d = v3(rng.r(-0.25, 0.25), rng.r(0.85, 1.1), rng.r(-0.25, 0.25)) * r; vert(k, &m.shade(rng.r(1.0, 1.25)), p + d, Vec3::Y, uv(d));
+    let (b, turn, at) = (k.m.v.len() as u32, rng.r(0.0, TAU), v2(rng.r(0.0, 9.0), rng.r(0.0, 9.0))); // the texture is spread out from the top
+    let top = v3(rng.r(-0.25, 0.25), rng.r(0.85, 1.1), rng.r(-0.25, 0.25)) * r; vert(k, &m.shade(rng.r(1.0, 1.25)), p + top, Vec3::Y, at);
     let rings = if whole { 3 } else { 2 };
-    for (j, (out, up, dark)) in [(0.7, 0.62, 1.0), (1.0, -0.1, 0.62), (0.55, -0.62, 0.45)].into_iter().take(rings).enumerate() { for i in 0..n {
+    for (j, (out, up, dark)) in [(0.7, 0.62, 1.0), (1.0, if whole { -0.1 } else { -0.5 }, 0.58), (0.55, -0.62, 0.45)].into_iter().take(rings).enumerate() { for i in 0..n {
         let (a, q) = (turn + (i as f32 + j as f32 * 0.5) / n as f32 * TAU, out * rng.r(0.78, 1.2)); let d = v3(a.cos() * q, up + rng.r(-0.16, 0.16), a.sin() * q) * r;
-        vert(k, &m.shade(dark * rng.r(0.82, 1.18)), p + d, d / (r * r) + Vec3::Y * 0.3 / r.y, uv(d));
+        vert(k, &m.shade(dark * rng.r(0.82, 1.18)), p + d, d / (r * r) + Vec3::Y * 0.3 / r.y, at + v2(a.cos(), a.sin()) * d.distance(top));
     } }
     for i in 0..n { let j = (i + 1) % n; k.m.i.extend_from_slice(&[b, b + 1 + j, b + 1 + i]); for g in 0..rings as u32 - 1 { let (u, v, l, m) = (b + 1 + g * n + i, b + 1 + g * n + j, b + 1 + g * n + n + i, b + 1 + g * n + n + j); k.m.i.extend_from_slice(&[u, v, l, v, m, l]); } }
 }
+/// Fishing net: any fine grid will do.
+fn mesh(hex: u32) -> Mat { Mat { rough: 235, tile: 1.7, ..TILES.tint(hex) } }
 /// Which patches of the hills are spoken for, in squares of four metres.
 struct Taken(Vec<bool>);
 impl Taken {
@@ -92,8 +96,9 @@ fn scar(x: f32, z: f32) -> f32 { SCARS.iter().map(|c| sstep(1.15, 0.75, v2(x - c
 /// How thickly a spot is built over, 0 to 1: solid next to the town, in patches further out, in fingers up the slopes and never on the tops.
 fn crowd(x: f32, z: f32) -> f32 {
     let n = noise(x * 0.024, z * 0.024) * 0.6 + noise(x * 0.07 + 9.0, z * 0.07) * 0.4 - 0.5;
-    let built = CROWDS.iter().map(|c| sstep(1.1, 0.5, v2(x - c[0], z - c[1]).length() / c[2] + n * 1.3)).fold(sstep(115.0, 25.0, beyond(x, z) + n * 100.0), f32::max);
-    built * sstep(118.0, 92.0, land(x, z) + n * 85.0) * (1.0 - scar(x, z))
+    let built = CROWDS.iter().map(|c| sstep(1.1, 0.5, v2(x - c[0], z - c[1]).length() / c[2] + n * 1.3)).fold(sstep(125.0, 30.0, beyond(x, z) + n * 150.0), f32::max);
+    let high = HILLS.iter().map(|h| (1.0 - ((x - h[0]).powi(2) + (z - h[1]).powi(2)) / (h[2] * h[2])).max(0.0).powi(2)).fold(0.0, f32::max); // 1 on a summit
+    built * sstep(0.74, 0.5, high + n * 0.75) * (1.0 - scar(x, z))
 }
 
 // ───────────────────────── the hills ─────────────────────────
@@ -107,7 +112,7 @@ fn ground(t: &Town, k: &mut Kit) {
         let steep = (land(x + 2.0, z) - y).hypot(land(x, z + 2.0) - y) * 0.5;
         let m = if y < -0.2 || sandy(x, z) && s < 17.0 { SHORE.shade(if y < 0.1 { 0.7 } else { 0.92 + n * 0.1 }) }
             else if s < 9.0 || steep > 0.78 + n * 0.2 || scar(x, z) > 0.4 { ROCK.shade(0.7 + n * 0.45) }
-            else if crowd(x, z) > 0.42 { EARTH.shade(0.7 + n * 0.45) } else { WOODS.shade(0.55 + n * 0.55) };
+            else if crowd(x, z) > 0.42 { EARTH.shade(0.7 + n * 0.45) } else { WOODS.shade(0.6 + n * 0.5) };
         (v3(x, if j == 0 { y - 2.4 } else { y - 0.05 }, z), p, m)
     });
 }
@@ -122,17 +127,27 @@ fn summit(k: &mut Kit, taken: &mut Taken, statues: &mut Vec<Statue>) {
         if let Some((a, b)) = last {
             k.quad(SLAB.shade(1.1), b, a, e.0, e.1); let dn = Vec3::Y * -4.0;
             k.quad(CONC.shade(0.8), a + dn, e.0 + dn, e.0, a); k.quad(CONC.shade(0.8), e.1 + dn, b + dn, b, e.1);
-            if i % 5 == 0 { k.quad(LAMP, a + v3(-0.3, 2.6, 0.0), a + v3(0.3, 2.6, 0.0), a + v3(0.3, 3.2, 0.0), a + v3(-0.3, 3.2, 0.0)); }
+            if i % 6 == 0 { k.cyl(POLE, 0.09, 0.07, a, a + Vec3::Y * 3.4, 4, false).bx(LAMP, 0.45, 0.3, 0.45, a.x, a.y + 3.5, a.z); }
         }
         last = Some(e);
     }
     taken.take(c.x, c.y, 21.0); let old = k.push(Mat4::from_translation(v3(c.x, top, c.y)));
     // a pedestal like a cake in three tiers, iced along the edges
     let drum = |k: &mut Kit, m: Mat, r: f32, y0: f32, y1: f32| { k.cyl(m, r, r, v3(0.0, y0, 0.0), v3(0.0, y1, 0.0), 28, true); };
-    drum(k, SLAB, 19.0, -9.0, 0.0); drum(k, CONC, 12.5, 0.0, 4.0); drum(k, paint(0xf2b8cc), 12.9, 3.4, 4.3); drum(k, CONC.shade(0.94), 10.2, 4.0, 11.0); drum(k, paint(0xf2b8cc), 10.7, 10.3, 11.4);
-    for i in 0..12 { let a = (i as f32 + 0.5) / 12.0 * TAU; let d = v3(a.sin(), 0.0, a.cos()); k.cyl(CONC, 0.55, 0.55, d * 10.6 + Vec3::Y * 4.0, d * 10.6 + Vec3::Y * 10.3, 6, false); k.bx(LAMP, 0.7, 0.5, 0.7, d.x * 15.5, 0.25, d.z * 15.5); }
+    drum(k, SLAB, 19.0, -9.0, 0.0); drum(k, gloss(0xfff2dc), 12.5, 0.0, 4.0); drum(k, gloss(0xf58fb4), 12.9, 3.4, 4.3); drum(k, gloss(0xf6e2c4), 10.2, 4.0, 11.0); drum(k, gloss(0xf58fb4), 10.7, 10.3, 11.4);
+    for i in 0..12 { let a = (i as f32 + 0.5) / 12.0 * TAU; let d = v3(a.sin(), 0.0, a.cos()); k.cyl(gloss(0xfffaf0), 0.6, 0.6, d * 10.6 + Vec3::Y * 4.0, d * 10.6 + Vec3::Y * 10.3, 8, false); k.bx(LAMP, 0.7, 0.5, 0.7, d.x * 15.5, 0.25, d.z * 15.5); }
     k.pop(old);
     statues.push(Statue { pos: v3(c.x, top + 11.4 - 0.9, c.y), scale: 16.0, yaw: 0.0, color: 0xff3b4e, pose: 1, crown: false });
+}
+
+/// A mast like a stick of candy on one hill and a water tower like a lollipop on the next, to find one's way by.
+fn landmarks(k: &mut Kit, taken: &mut Taken) {
+    let (red, white, pink) = (gloss(0xe8504a), gloss(0xfff6e4), gloss(0xf58fb4)); let (a, b) = (v3(HILLS[4][0], land(HILLS[4][0], HILLS[4][1]), HILLS[4][1]), v3(HILLS[5][0], land(HILLS[5][0], HILLS[5][1]), HILLS[5][1]));
+    for i in 0..9 { let r = |i: i32| 1.3 - i as f32 * 0.11; k.cyl(if i % 2 == 0 { red } else { white }, r(i), r(i + 1), a + Vec3::Y * (i as f32 * 4.4 - 2.0), a + Vec3::Y * (i as f32 * 4.4 + 2.4), 6, false); if i % 3 == 2 { for q in [-1.0, 1.0] { k.ellipsoid(white, v3(0.6, 1.5, 1.5), a + v3(q * 1.6, i as f32 * 4.4, 0.6), 8, false); } } }
+    k.bx(gloss(0xe8504a).night(1.0), 0.9, 0.9, 0.9, a.x, a.y + 38.2, a.z).bx(CONC, 9.0, 5.0, 7.0, a.x + 6.0, a.y + 1.0, a.z);
+    for q in [-1.0, 1.0] { k.cyl(white, 0.55, 0.45, b + v3(q * 3.4, -3.0, 0.0), b + v3(q * 1.6, 17.0, 0.0), 6, false).cyl(white, 0.55, 0.45, b + v3(0.0, -3.0, q * 3.4), b + v3(0.0, 17.0, q * 1.6), 6, false); }
+    for i in 0..6 { let y = |i: i32| 16.0 + 9.6 * (i as f32 / 6.0); let r = |i: i32| 5.2 * (1.0 - (i as f32 / 3.0 - 1.0).powi(2)).max(0.03).sqrt(); k.cyl(if i % 2 == 0 { pink } else { white }, r(i), r(i + 1), b + Vec3::Y * y(i), b + Vec3::Y * y(i + 1), 14, false); }
+    for p in [a, b] { taken.take(p.x, p.z, 11.0); }
 }
 
 /// What a house far off is painted: bare brick more often than not, else a sweet colour or raw concrete, but never the same as next door.
@@ -170,7 +185,7 @@ fn stack(k: &mut Kit, rng: &mut Rng, last: &mut u32, f: Mat4, w: f32, d: f32, dr
 /// The favela goes on over the hills: rows of houses run round every summit like the steps of a stadium, with stairs between them.
 fn favela(t: &Town, rng: &mut Rng, k: &mut Kit, taken: &mut Taken) {
     let near = |p: Vec2| HILLS.iter().map(|h| p.distance(v2(h[0], h[1]))).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
-    let (stairs, mut last) = (13.0, 0);
+    let (stairs, steps, mut last) = (13.0, mat(L_SHUTTER, 0xe4ded2, 0.95, 0.0).tile(0.13), 0); // seen from here, slats do for steps
     for (h, hill) in HILLS.iter().enumerate() {
         let c = v2(hill[0], hill[1]); let mut ring = 24.0;
         for s in 0..stairs as i32 {
@@ -178,15 +193,16 @@ fn favela(t: &Town, rng: &mut Rng, k: &mut Kit, taken: &mut Taken) {
             for i in 5..75 {
                 let p = c + dir * (i as f32 * 4.0); if beyond(p.x, p.y) < 1.0 || inland(p.x, p.y) < 9.0 || near(p) != h || crowd(p.x, p.y) < 0.4 { above = None; continue; }
                 let y = land(p.x, p.y) + 0.3; let e = [p - n, p + n].map(|q| v3(q.x, y, q.y));
-                if let Some(b) = above { k.quad(CONC.shade(1.1), e[0], e[1], b[1], b[0]); if i % 6 == 0 { let q = e[1] + v3(0.0, 3.0, 0.0); k.cyl(POLE, 0.07, 0.07, e[1], q, 3, false).bx(LAMP, 0.4, 0.25, 0.4, q.x, q.y, q.z); } }
+                if let Some(b) = above { k.quad(steps, e[0], e[1], b[1], b[0]); if i % 6 == 0 { let q = e[1] + v3(0.0, 3.0, 0.0); k.cyl(POLE, 0.07, 0.07, e[1], q, 3, false).bx(LAMP, 0.4, 0.25, 0.4, q.x, q.y, q.z); } }
                 above = Some(e);
             }
         }
         while ring < 300.0 {
             let mut a = PI + rng.r(0.0, 0.2); // begin a row at the back of the hill, where nobody sees the ends meet
             while a < PI + TAU {
-                let (w, d) = (rng.r(4.4, 7.6), rng.r(4.9, 6.3)); let half = (w * 0.5 + if rng.chance(0.2) { rng.r(0.5, 1.6) } else { 0.06 }) / ring; a += half; let (dir, gap) = (v2(a.sin(), a.cos()), (a * stairs / TAU + h as f32 * 0.37).fract()); let p = c + dir * ring; a += half;
-                if beyond(p.x, p.y) < 0.5 || inland(p.x, p.y) < 9.0 || near(p) != h || crowd(p.x, p.y) < 0.5 + rng.r(-0.14, 0.14) || gap.min(1.0 - gap) * TAU / stairs * ring < w * 0.5 + 0.9 { continue; }
+                let room = (((a * stairs / TAU + h as f32 * 0.37).floor() + 1.0 - h as f32 * 0.37) * TAU / stairs - a) * ring - 0.95; if room < 3.4 { a += (room + 1.95) / ring; continue; } // step over the stairs
+                let (w, d) = (rng.r(4.4, 7.6), rng.r(4.9, 6.3)); let w = if room - w < 3.4 { room.min(8.0) } else { w }; let half = (w * 0.5 + if rng.chance(0.2) { rng.r(0.5, 1.6) } else { 0.06 }) / ring; a += half; let dir = v2(a.sin(), a.cos()); let p = c + dir * ring; a += half;
+                if beyond(p.x, p.y) < 0.5 || inland(p.x, p.y) < if sandy(p.x, p.y) { 27.0 } else { 9.0 } || near(p) != h || crowd(p.x, p.y) < 0.5 + rng.r(-0.14, 0.14) { continue; }
                 let side = v2(dir.y, -dir.x); let q = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(i, j)| p + side * (w * 0.5 * i) + dir * (d * 0.5 * j));
                 if beyond(p.x, p.y) < 12.0 && q.iter().any(|q| t.find(q.x, q.y).is_some()) || !taken.free(p.x, p.y, 1.0) { continue; }
                 let (hi, lo) = q.iter().map(|q| land(q.x, q.y)).fold((f32::MIN, f32::MAX), |m, y| (m.0.max(y), m.1.min(y)));
@@ -210,7 +226,7 @@ fn morro(rng: &mut Rng, k: &mut Kit, c: Vec3, r: f32, h: f32, face: f32) {
     skin(k, w, n, |i, j| {
         let (a, t) = ((i as f32 / (w - 1) as f32 * 2.0 - 1.0) * PI, (j as f32 / (n - 1) as f32 * PI / 2.0).sin()); let (p, d) = (shape(a, t), a * r);
         let wet = sstep(0.5, 0.72, noise(d * 0.09 + noise(d * 0.03, t + s) * 3.0, t * 1.3)) * 0.5 + sstep(0.55, 0.8, noise(d * 0.27 + 40.0, t * 2.7)) * 0.3; let rust = noise(d * 0.05 + 9.0, t * 4.0 + s);
-        let m = if flat(a, t.min(0.97)) + (noise(d * 0.2, t * 9.0) - 0.5) * 0.3 > 0.72 { WOODS.shade(0.6 + 0.4 * rust) } else { ROCK.tint(if rust > 0.6 { 0xd8c0c0 } else { 0xc6c8e8 }).shade(1.08 - wet - 0.18 * (1.0 - t)) };
+        let m = if flat(a, t.min(0.97)) + (noise(d * 0.2, t * 9.0) - 0.5) * 0.3 > 0.72 { WOODS.shade(0.6 + 0.35 * rust) } else { ROCK.tint(if rust > 0.6 { 0xd8c0c0 } else { 0xc6c8e8 }).shade(1.08 - wet - 0.18 * (1.0 - t)) };
         (p, v2(d, p.y), m)
     });
     for n in 0..r as i32 {
@@ -255,10 +271,11 @@ fn jungle(rng: &mut Rng, k: &mut Kit, taken: &mut Taken) {
         let step = 7.0 + ring * 0.014; let mut a = rng.r(0.0, 0.1);
         while a < TAU {
             let (b, r) = (a + rng.r(-0.45, 0.45) * step / ring, ring + rng.r(-0.45, 0.45) * step); a += step / ring; let (x, z) = (b.sin() * r, b.cos() * r);
-            if beyond(x, z) < 3.0 || inland(x, z) < 15.0 || rng.f() < (crowd(x, z) * 1.6 - 0.35).min(0.93) || scar(x, z) > 0.3 && rng.chance(0.9) || !taken.free(x, z, 1.0) { continue; }
+            if beyond(x, z) < 3.0 || inland(x, z) < 15.0 || rng.f() < (crowd(x, z) * 1.6 - 0.35).min(0.74) || scar(x, z) > 0.3 && rng.chance(0.9) || !taken.free(x, z, 1.0) { continue; }
             let y = land(x, z); let down = -v2(land(x + 3.0, z) - y, land(x, z + 3.0) - y); if down.dot(v2(-x, -z)) < -0.12 * r { continue; }
             let q = step * rng.r(0.42, 0.72); let c = if rng.chance(0.035) { rng.pick(&BLOOM) } else { rng.pick(&GREENS) }; let m = Mat { tile: 0.2, ..LEAF.tint(c) };
-            if r < 330.0 && rng.chance(0.08) { let h = rng.r(9.0, 15.0); palm(k, rng, v3(x, y - 0.3, z), h, false); }
+            if crowd(x, z) > 0.5 && rng.chance(0.6) { let q = rng.r(1.0, 2.2); lump(k, rng, m, v3(x, y + q * 0.3, z), v3(q, q * 0.8, q), 6, false); }
+            else if r < 330.0 && rng.chance(0.08) { let h = rng.r(9.0, 15.0); palm(k, rng, v3(x, y - 0.3, z), h, false); }
             else if beyond(x, z) < 60.0 { let h = rng.r(5.5, 9.0); tree(k, rng, v3(x, y, z), h, m); }
             else { let size = v3(q, q * rng.r(0.7, 1.05), q * rng.r(0.85, 1.15)); lump(k, rng, m, v3(x, y + q * 0.3, z), size, 6, false); }
         }
@@ -289,9 +306,9 @@ fn beaches(rng: &mut Rng, k: &mut Kit, taken: &mut Taken) {
         for i in 0..24 { let (a, b) = (from + (to - from) * i as f32 / 24.0, from + (to - from) * (i + 1) as f32 / 24.0); let p = [(a, 21.0), (b, 21.0), (b, 24.0), (a, 24.0)].map(|(b, o)| on(b, o) + Vec3::Y * 0.25); if p[0].y > 0.4 { k.quad(CONC.shade(1.1), p[0], p[1], p[2], p[3]); } taken.take(p[0].x, p[0].z, 4.0); }
         if n == 1 { continue; }
         for i in 0..15 {
-            let b = from + 0.1 + i as f32 * 0.135; let p = on(b, 34.0 + rng.r(-2.0, 2.0)); let (w, h) = (rng.r(5.5, 8.4), 3.0 * rng.r(4.0, 11.0).floor()); let old = k.push(Mat4::from_translation(p) * Mat4::from_rotation_y(b));
-            let m = mat(L_HILL, rng.pick(&[0xfbf0dc, 0xf6d3da, 0xd2e8ee, 0xf7e7bc, 0xe2d8ee, 0xffffff]), 0.0, 0.0); block(k, rng, m, SLAB, (-w, w), (-5.0, h), (-6.0, 6.0)); k.bx(CONC, 4.0, 2.2, 4.0, w * 0.4, h + 1.1, -1.0);
-            for f in 1..(h / 3.0) as i32 { k.bx(FRAME, w * 1.7, 0.9, 1.1, 0.0, f as f32 * 3.0 + 0.3, 6.4); }
+            let b = from + 0.1 + i as f32 * 0.135; let p = on(b, 34.0 + rng.r(-2.0, 2.0)); let (w, floors) = (rng.r(5.5, 8.4), 4 + rng.below(7)); let h = floors as f32 * 3.0 + 1.0; let old = k.push(Mat4::from_translation(p) * Mat4::from_rotation_y(b));
+            let c = rng.pick(&[0xfbf0dc, 0xf6d3da, 0xd2e8ee, 0xf7e7bc, 0xe2d8ee, 0xffffff]); k.bx(gloss(c), w * 2.0, h + 5.0, 12.0, 0.0, h * 0.5 - 2.5, 0.0).bx(CONC, 4.0, 2.2, 4.0, w * 0.4, h + 1.1, -1.0);
+            for f in 0..floors { let y = f as f32 * 3.0 + 1.4; for q in -1..=1 { let x = q as f32 * w * 0.56; k.rect_xy(gloss(0x6a8498).night((rng.f() * 1.8 - 0.8).max(0.0)), x - w * 0.22, x + w * 0.22, y, y + 1.6, 6.02); } if f > 0 { k.bx(gloss(0xfff6e4), w * 1.72, 0.9, 1.2, 0.0, y - 0.55, 6.5); } }
             k.pop(old); taken.take(p.x, p.z, 8.0);
         }
     }
@@ -307,7 +324,7 @@ fn cable_car(k: &mut Kit, stops: [Vec3; 3]) {
         let (a, d) = (a + Vec3::Y * 5.0, b - a); let side = v3(d.z, 0.0, -d.x).normalize() * 2.7;
         for (q, t, c) in [[(-1.0, 0.52, 0xf58fb4), (1.0, 0.0, 0)], [(-1.0, 0.3, 0xf7cf5e), (1.0, 0.66, 0xf58fb4)]][n] {
             let rope = |t: f32| a + d * t + side * q - Vec3::Y * (d.length() * 0.2 * t * (1.0 - t));
-            for i in 0..18 { k.cyl(WIRE, 0.17, 0.17, rope(i as f32 / 18.0), rope((i + 1) as f32 / 18.0), 3, false); }
+            for i in 0..18 { k.cyl(WIRE, 0.22, 0.22, rope(i as f32 / 18.0), rope((i + 1) as f32 / 18.0), 3, false); }
             if t == 0.0 { continue; }
             let old = k.push(Mat4::from_translation(rope(t)) * Mat4::from_rotation_y(d.x.atan2(d.z)));
             k.bx(GREY, 0.5, 0.5, 2.6, 0.0, 0.1, 0.0).cyl(GREY, 0.12, 0.12, Vec3::ZERO, v3(0.0, -2.6, 0.0), 5, false).ellipsoid(gloss(c), v3(1.8, 1.7, 3.0), v3(0.0, -4.1, 0.0), 12, false).ellipsoid(GLASS.night(0.9), v3(1.88, 0.72, 3.08), v3(0.0, -3.8, 0.0), 12, false);
@@ -333,9 +350,9 @@ fn fisher(k: &mut Kit, rng: &mut Rng, x: f32, z: f32, yaw: f32) {
     k.bx(gloss(0xfff6e4), w * 0.5, 1.6, l * 0.2, 0.0, deck + 0.8, back).bx(gloss(c), w * 0.64, 0.12, l * 0.28, 0.0, deck + 1.65, back).bx(GLASS.night(0.7), w * 0.52, 0.45, l * 0.14, 0.0, deck + 1.15, back).bx(GLASS.night(0.7), w * 0.38, 0.45, l * 0.206, 0.0, deck + 1.15, back);
     let (foot, top) = (v3(0.0, deck, l * 0.03), v3(0.0, l * 0.58, l * 0.01)); k.cyl(CRATE, 0.07, 0.05, foot, top, 5, false).cyl(CRATE, 0.05, 0.035, foot + Vec3::Y * 0.9, v3(0.0, l * 0.36, l * 0.42), 5, false);
     for e in [v3(0.0, h * 1.4, l * 0.48), v3(0.0, h * 0.9, -l * 0.49)] { k.cyl(WIRE, 0.012, 0.012, top, e, 3, false); }
-    let (net, box_) = (rng.pick(&[0x3f9088, 0x4a78b0, 0xc86a4a]), rng.pick(&SWEETS)); lump(k, rng, cloth(net), v3(-w * 0.12, deck + 0.05, l * 0.2), v3(0.7, 0.35, 0.8), 6, false);
+    let (net, box_) = (rng.pick(&[0x3f9088, 0x4a78b0, 0xc86a4a]), rng.pick(&SWEETS)); lump(k, rng, mesh(net), v3(-w * 0.12, deck + 0.1, l * 0.2), v3(0.7, 0.4, 0.8), 7, false);
     k.bx(gloss(box_), 0.75, 0.34, 0.5, w * 0.2, deck + 0.17, l * 0.1).quad(gloss(d), v3(0.0, l * 0.5, l * 0.0), v3(0.0, l * 0.48, -l * 0.12), v3(0.0, l * 0.55, -l * 0.12), v3(0.0, l * 0.57, 0.0));
-    for q in [-1.0, 1.0] { k.cyl(TIRE, 0.26, 0.26, v3(q * w * 0.47, h * 0.45, l * 0.06), v3(q * w * 0.53, h * 0.45, l * 0.06), 8, true); }
+    for q in [-1.0, 1.0] { k.cyl(TIRE, 0.25, 0.25, v3(q * w * 0.46, h * 0.42, -l * 0.08), v3(q * w * 0.505, h * 0.42, -l * 0.08), 8, true); }
     k.pop(old);
 }
 /// A sailing boat with everything set.
@@ -427,7 +444,7 @@ fn quay(rng: &mut Rng, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<S
     let (r, end, pier) = (ARENA_R, BAY + 0.06, -0.2243); let polar = |a: f32, r: f32| v2(a.sin() * r, a.cos() * r); let on = |a: f32, r: f32, y: f32| v3(a.sin() * r, y, a.cos() * r);
     for i in 0..32 { let p = |n: i32, r: f32| polar(end * (n as f32 / 16.0 - 1.0), r); solids.push(Solid::quad([p(i, 58.0), p(i + 1, 58.0), p(i + 1, r + 0.5), p(i, r + 0.5)], -10.0, 0.0, 0.0, true)); }
     let (dark, stone) = (mat(L_CONC, 0x55534f, 0.0, 0.0), CONC.shade(1.08));
-    fan(k, GROUND, 58.0, 79.2, -end, end, 32, -0.01); arc(k, stone, 79.2, 79.6, -end, end, -0.004); arc(k, dark, 79.6, 79.85, -end, end, -0.008); arc(k, MOSAIC.tile(0.25), 79.85, 89.5, -end, end, -0.01); arc(k, dark, 89.5, 89.75, -end, end, -0.008); arc(k, stone, 89.75, r + 0.6, -end, end, -0.004);
+    fan(k, GROUND, 58.0, 79.5, -end, end, 32, -0.01); arc(k, stone, 79.2, 79.6, -end, end, -0.004); arc(k, dark, 79.6, 79.85, -end, end, -0.008); arc(k, MOSAIC.tile(0.25), 79.85, 89.5, -end, end, -0.01); arc(k, dark, 89.5, 89.75, -end, end, -0.008); arc(k, stone, 89.75, r + 0.6, -end, end, -0.004);
     k.quad(SAND, v3(-420.0, SEABED, r + 600.0), v3(420.0, SEABED, r + 600.0), v3(420.0, SEABED, r - 60.0), v3(-420.0, SEABED, r - 60.0));
     for i in 0..36 { // the quay wall, green where the tide reaches, with old tyres for the boats
         let (a, b) = (-BAY + 2.0 * BAY * i as f32 / 36.0, -BAY + 2.0 * BAY * (i + 1) as f32 / 36.0); let m = (a + b) * 0.5;
@@ -455,17 +472,16 @@ fn quay(rng: &mut Rng, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<S
         for x in [-0.8, 0.8] { k.bx(CONC, 0.14, 0.39, 0.46, x, 0.195, 0.0).bxr(CONC, 0.12, 0.5, 0.08, x, 0.64, -0.26, -0.18, 0.0, 0.0); } for z in [-0.15, 0.0, 0.15] { k.bx(c, 2.1, 0.05, 0.12, 0.0, 0.415, z); } for y in [0.62, 0.8] { k.bxr(c, 2.1, 0.12, 0.04, 0.0, y, -0.2 - (y - 0.5) * 0.18, -0.18, 0.0, 0.0); }
         k.pop(old); solids.push(Solid::boxy(p.x, p.z, 1.05, 0.26, a, 0.0, 0.44, true));
     } }
-    let c = on(0.355, 84.4, 0.0); let xf = Mat4::from_translation(c) * Mat4::from_rotation_y(0.355 + PI); let (old, od) = (k.push(xf), dk.push(xf)); kiosk(k, dk, at);
-    k.bx(CRATE, 1.1, 0.5, 0.75, 2.75, 0.25, 0.2); for i in 0..11 { let (x, y, z) = (2.42 + (i % 4) as f32 * 0.22, 0.56 + (i / 8) as f32 * 0.17, 0.0 + (i / 4 % 2) as f32 * 0.26 + (i / 8) as f32 * 0.12); k.ellipsoid(gloss(0x7aa83c), v3(0.13, 0.15, 0.13), v3(x, y, z), 7, false); } // coconuts
-    k.pop(old); dk.pop(od); solids.push(Solid::disc(c.x, c.z, 1.98, 0.0, 3.6, false)); let q = xf.transform_point3(v3(2.75, 0.0, 0.2)); solids.push(Solid::boxy(q.x, q.z, 0.55, 0.38, 0.355 + PI, 0.0, 0.66, true));
-    for (a, d, col) in [(0.408, 85.4, SWEETS[1]), (0.44, 82.6, SWEETS[2])] { // tables, their sunshades folded
-        let p = on(a, d, 0.0); k.cyl(gloss(0xfff2dc), 0.5, 0.5, p + Vec3::Y * 0.65, p + Vec3::Y * 0.7, 12, true).cyl(FRAME, 0.045, 0.045, p, p + Vec3::Y * 2.7, 6, false).cyl(FRAME, 0.3, 0.26, p, p + Vec3::Y * 0.06, 10, true).cyl(cloth(col), 0.19, 0.05, p + Vec3::Y * 1.25, p + Vec3::Y * 2.65, 7, true); solids.push(Solid::disc(p.x, p.z, 0.5, 0.0, 0.7, true));
-    }
-    for (x, yaw) in [(-2.3, 0.3), (-2.42, 0.1)].into_iter().enumerate().map(|(i, (x, y))| (v3(x, 0.0, 0.1 + i as f32 * 0.62), y)) { // and the chairs stacked by the wall
-        let old = k.push(xf * Mat4::from_translation(x) * Mat4::from_rotation_y(yaw)); let white = gloss(0xfff6e4); for i in 0..4 { let y = 0.45 + i as f32 * 0.09; k.bx(white, 0.44, 0.03, 0.44, 0.0, y, 0.0).bx(white, 0.42, 0.4, 0.03, 0.0, y + 0.24, -0.21); }
+    let (c, yaw) = (on(0.355, 84.4, 0.0), -1.75); let xf = Mat4::from_translation(c) * Mat4::from_rotation_y(yaw); let (old, od) = (k.push(xf), dk.push(xf)); kiosk(k, dk, at); let mut block = |x: f32, z: f32, hx: f32, hz: f32, h: f32| { let q = xf.transform_point3(v3(x, 0.0, z)); solids.push(Solid::boxy(q.x, q.z, hx, hz, yaw, 0.0, h, h < 1.0)); };
+    k.bx(CRATE, 1.1, 0.5, 0.75, 2.75, 0.25, 0.2); block(2.75, 0.2, 0.55, 0.38, 0.66); for i in 0..11 { let (x, y, z) = (2.42 + (i % 4) as f32 * 0.22, 0.56 + (i / 8) as f32 * 0.17, (i / 4 % 2) as f32 * 0.26 + (i / 8) as f32 * 0.12); k.ellipsoid(gloss(0x7aa83c), v3(0.13, 0.15, 0.13), v3(x, y, z), 7, false); } // coconuts
+    for (z, turn) in [(-0.3, 0.3), (0.34, 0.1)] { // chairs, stacked by the wall
+        let old = k.push(Mat4::from_translation(v3(-2.36, 0.0, z)) * Mat4::from_rotation_y(turn)); let white = gloss(0xfff6e4); for i in 0..4 { let y = 0.45 + i as f32 * 0.09; k.bx(white, 0.44, 0.03, 0.44, 0.0, y, 0.0).bx(white, 0.42, 0.4, 0.03, 0.0, y + 0.24, -0.21); }
         for (x, z) in [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)] { k.bx(white, 0.04, 0.46, 0.04, x, 0.23, z); } k.pop(old);
     }
-    let q = xf.transform_point3(v3(-2.36, 0.0, 0.4)); solids.push(Solid::boxy(q.x, q.z, 0.28, 0.56, 0.355 + PI, 0.0, 1.1, false));
+    block(-2.36, 0.02, 0.28, 0.56, 1.1); k.pop(old); dk.pop(od); solids.push(Solid::disc(c.x, c.z, 1.98, 0.0, 3.6, false));
+    for (a, d, col) in [(0.408, 86.0, SWEETS[1]), (0.44, 82.6, SWEETS[2])] { // tables, their sunshades folded
+        let p = on(a, d, 0.0); k.cyl(gloss(0xfff2dc), 0.5, 0.5, p + Vec3::Y * 0.65, p + Vec3::Y * 0.7, 12, true).cyl(FRAME, 0.045, 0.045, p, p + Vec3::Y * 2.7, 6, false).cyl(FRAME, 0.3, 0.26, p, p + Vec3::Y * 0.06, 10, true).cyl(cloth(col), 0.19, 0.05, p + Vec3::Y * 1.25, p + Vec3::Y * 2.65, 7, true); solids.push(Solid::disc(p.x, p.z, 0.5, 0.0, 0.7, true));
+    }
     // the pier, plank by plank, and all the gear that lies about at its foot
     let mut z = 88.0; while z < r + 24.0 { k.bxr(WOODP.shade(rng.r(0.8, 1.25)), 3.0 + rng.r(-0.1, 0.1), 0.07, 0.27, -20.0 + rng.r(-0.04, 0.04), 0.24, z, 0.0, rng.r(-0.012, 0.012), 0.0); z += 0.3; }
     for x in [-21.1, -18.9] { k.bx(WOODP.shade(0.7), 0.16, 0.22, 25.0, x, 0.1, r + 11.6); }
@@ -473,8 +489,9 @@ fn quay(rng: &mut Rng, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<S
     for z in [r + 8.3, r + 23.7] { lantern(k, lamps, v3(-18.45, 1.1, z), 0.0); }
     for (x, z) in [(-24.4, 85.3), (-25.4, 85.0), (-26.4, 84.6), (-25.0, 84.4), (-15.4, 87.2), (-16.4, 87.0)] { let yaw = rng.r(0.0, 0.5); pot(k, rng, v3(x, 0.0, z), yaw); }
     solids.push(Solid::boxy(-25.4, 84.95, 1.45, 0.36, 0.3, 0.0, 0.42, true)); solids.push(Solid::boxy(-25.0, 84.4, 0.45, 0.32, 0.2, 0.0, 0.42, true)); solids.push(Solid::boxy(-15.9, 87.1, 0.95, 0.36, 0.1, 0.0, 0.42, true));
-    for (x, z, c) in [(-23.2, 83.6, 0x3f9088), (-13.6, 87.6, 0x4a78b0)] { // nets with their floats
-        lump(k, rng, cloth(c), v3(x, 0.02, z), v3(0.95, 0.42, 0.75), 9, false); for i in 0..6 { let a = i as f32 * 1.1; k.ellipsoid(gloss(0xf59a62), v3(0.09, 0.07, 0.09), v3(x + a.sin() * 0.7, 0.26, z + a.cos() * 0.52), 6, false); } solids.push(Solid::disc(x, z, 0.7, 0.0, 0.4, true));
+    for (x, z, c) in [(-23.4, 83.3, 0x2f6a66), (-13.4, 87.5, 0x3a5a80)] { // nets in a heap, the floats strung out in front
+        for (dx, dz, s, h) in [(0.0, 0.0, 0.7, 0.36), (0.55, 0.2, 0.45, 0.24), (-0.5, -0.15, 0.5, 0.2)] { lump(k, rng, mesh(c), v3(x + dx, h * 0.4, z + dz), v3(s, h, s * 0.8), 9, false); }
+        for i in 0..9 { let a = i as f32 * 0.42 - 0.6; k.ellipsoid(gloss(if i % 3 == 0 { 0xfff6e4 } else { 0xf59a62 }), v3(0.1, 0.07, 0.07), v3(x + a * 0.6 - 0.5, 0.07, z - 0.75 + (a * 1.9).sin() * 0.16), 6, false); } solids.push(Solid::disc(x, z, 0.75, 0.0, 0.3, true));
     }
     let (p, yaw) = (on(-0.345, 88.7, 0.0), PI / 2.0 - 0.345); let old = k.push(Mat4::from_translation(p + Vec3::Y * 0.98) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_z(PI)); hull(k, 4.3, 1.6, 0.66, gloss(0xf7cf5e), gloss(0x86b4ea), CRATE); k.pop(old); // a skiff upside down on trestles, freshly painted
     let old = k.push(Mat4::from_translation(p) * Mat4::from_rotation_y(yaw)); for z in [-1.2, 1.0] { k.bx(CRATE, 1.5, 0.08, 0.1, 0.0, 0.5, z); for x in [-0.6, 0.6] { k.bx(CRATE, 0.08, 0.5, 0.3, x, 0.25, z); } } k.pop(old); solids.push(Solid::boxy(p.x, p.z, 0.74, 2.05, yaw, 0.0, 1.3, true));
