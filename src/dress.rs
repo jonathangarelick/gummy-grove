@@ -1508,6 +1508,17 @@ impl Dress<'_> {
             for (x, y, r) in [(0.0, 1.46, 0.27), (-0.2, 1.7, 0.1), (0.2, 1.7, 0.1)] { disc(k, paint(0xff3b6b), v3(x, y, 0.001), r, 12); }
             for x in [-0.09, 0.09] { disc(k, m, v3(x, 1.52, 0.003), 0.03, 6); } disc(k, m, v3(0.0, 1.4, 0.003), 0.05, 8); self.k.pop(old);
         }
+        // the King's face on the quay, for whoever comes down by parachute to aim at
+        let old = self.k.push(Mat4::from_translation(v3(0.0, 0.012, 69.2)) * Mat4::from_rotation_x(-PI * 0.5)); let k = &mut *self.k; let (white, red, dark, gold) = (0xd6d1c6, 0xb94354, 0x43363a, 0xd6ab4a);
+        let mut dot = |n: i32, c: u32, x: f32, y: f32, r: f32| for s in if x == 0.0 { &[1.0][..] } else { &[-1.0, 1.0] } { disc(k, paint(c), v3(x * s, y, n as f32 * 0.003), r, 36); };
+        for (n, c, x, y, r) in [(0, white, 2.95, 2.95, 1.62), (0, white, 0.0, 0.0, 4.2), (1, red, 2.95, 2.95, 1.4), (1, red, 0.0, 0.0, 3.98), (2, 0xd38a9a, 2.95, 2.95, 0.82), (2, 0xd9bd9a, 0.0, -1.25, 1.55), (2, 0xcf7482, 2.6, -0.75, 0.55),
+            (3, dark, 1.4, 0.75, 0.46), (3, dark, 0.0, -0.75, 0.52), (4, white, 1.27, 0.93, 0.15), (4, white, 0.0, -0.6, 0.12)] { dot(n, c, x, y, r); }
+        for (x, h) in [(-1.15, 1.35), (0.0, 1.75), (1.15, 1.35)] { for (n, c, e) in [(5, white, 0.2), (6, gold, 0.0)] {
+            tri(k, paint(c), v3(x - 0.62 - e, 3.0 - e, n as f32 * 0.003), v3(x + 0.62 + e, 3.0 - e, n as f32 * 0.003), v3(x, 3.0 + h + e * 1.6, n as f32 * 0.003));
+        } disc(k, paint(gold), v3(x, 3.0 + h, 0.021), 0.2, 12); }
+        self.k.pop(old); let old = self.dk.push(Mat4::from_translation(v3(0.0, 0.037, 69.2)) * Mat4::from_rotation_x(-PI * 0.5));
+        for (n, x, y, a) in [(0, -1.6, 0.4, 0.3), (1, 2.0, -1.8, 1.9), (3, 0.6, 3.2, 4.0)] { decal(self.dk, self.at.stains[n], x, y, 0.0, 5.0, 4.0, 0x4a433c, 0.7, a, 0.7); }
+        self.dk.pop(old);
         // a gutter down one side of some alleys, with a grate here and there
         for i in 1..N - 1 { let mut j = 0; while j <= QUAY {
             let ok = |j: usize| flat(self.t.cells[j * N + i]) && [i - 1, i + 1].iter().all(|&a| self.t.cells[j * N + a].kind == Kind::House); let mut e = j; while e < QUAY && ok(e) { e += 1; }

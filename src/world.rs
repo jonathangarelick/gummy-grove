@@ -68,7 +68,7 @@ pub fn palette(name: &str) -> Palette {
             fill: 1.2, exposure: 1.75, night: 1.0, bloom: 0.8, water: lin(0x0e2a38), uw: lin(0x061418), cool: v(0.9, 0.98, 1.14), warm: v(1.04, 1.0, 0.94), sat: 1.0,
         },
         _ => Palette {
-            top: lin(0x2f74cf), mid: lin(0xcfe0ec), far: lin(0xa9cbe8), bot: lin(0x8f9aa0), shade: lin(0x9db4cc), clouds: 0.42, haze: 0.0014,
+            top: lin(0x2f74cf), mid: lin(0xcfe0ec), far: lin(0xa9cbe8), bot: lin(0x8f9aa0), shade: lin(0x9db4cc), clouds: 0.42, haze: 0.001,
             sun_color: v(1.0, 0.9, 0.72), sun_i: 6.6, sun_dir: d(42.0, 56.0, 38.0), sun_size: 0.02, glow: 0.35,
             fill: 1.15, exposure: 1.0, night: 0.0, bloom: 0.28, water: lin(0x1f6a70), uw: lin(0x1c5a5e), cool: v(0.96, 1.0, 1.06), warm: v(1.02, 1.0, 0.97), sat: 1.0,
         },

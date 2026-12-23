@@ -254,7 +254,7 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     }
     float rough = in.mat.y > 0.004 ? in.mat.y : nr.z, metal = in.mat.z; float3 tint = in.color.rgb, alb = a.rgb * tint * tone;
     float glow = 0.0, grit = 0.25;
-    if (layer == HILL) { alb = a.rgb * mix(mix(tint, float3(luma(tint)), 0.25) * tone, float3(1.0), saturate(a.a * 2.0)); glow = saturate(a.a * 2.0 - 1.0); }
+    if (layer == HILL) { alb = a.rgb * mix(max(mix(float3(luma(tint)), tint, 1.25), 0.0) * tone * 0.88, float3(1.0), saturate(a.a * 2.0)); glow = saturate(a.a * 2.0 - 1.0); }
     else if (layer == TILES) { alb = a.rgb * mix(tint, float3(1.0), a.a); }
     else if (layer == CORR || layer == SHUTTER || layer == IRON || layer == DOOR) {
         // old paint: chalky where the sun gets at it, gone where the damp does
