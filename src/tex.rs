@@ -936,9 +936,14 @@ pub fn build_atlas(f: &Fonts) -> Atlas {
     let bear = small(160, 256, &|c| stencil_bear(c, 80.0, 138.0, 66.0, white, false)); let king = small(160, 256, &|c| stencil_bear(c, 80.0, 150.0, 62.0, white, true));
     let label = small(256, 128, &|c| { c.fit(&f.sign, "DOCES", 128.0, 74.0, 72.0, 240.0, [22, 14, 8, 215]); c.fit(&f.sign, "FRÁGIL · 20 KG", 128.0, 110.0, 26.0, 240.0, [22, 14, 8, 215]); });
     let shield = small(320, 80, &|c| c.fit(&f.sign, "S.W.E.E.T.", 160.0, 60.0, 56.0, 310.0, white));
+    // a splash of goo: thick in the middle, thrown out all round, the last drops on their own
     let splat = small(256, 256, &|c| {
-        c.ellipse(128.0, 128.0, 68.0, 68.0, white);
-        for i in 0..14 { let h = |k| hash(i, k, 77); let (a, d, r) = (h(0) * TAU, 52.0 + h(1) * 40.0, 12.0 + h(2) * 20.0); c.ellipse(128.0 + a.cos() * d, 128.0 + a.sin() * d, r, r, white); }
+        c.shape((40.0, 216.0), (40.0, 216.0), white, |x, y| { let (x, y) = (x - 128.0, y - 128.0); let a = y.atan2(x); x.hypot(y) - 58.0 - 7.0 * (a * 5.0 + 0.8).sin() - 5.0 * (a * 3.0 - 1.1).sin() });
+        for n in 0..15 {
+            let h = |k| hash(n, k, 77); let (a, l) = ((n as f32 + 0.75 * h(0)) / 15.0 * TAU, 74.0 + 34.0 * h(1) * h(1)); let p = |d: f32| (128.0 + a.cos() * d, 128.0 + a.sin() * d); let r = 4.0 + 7.0 * h(2);
+            for k in 0..12 { let t = k as f32 / 11.0; let (x, y) = p(46.0 + (l - 46.0) * t); let r = mix(15.0, r * 0.45, t.sqrt()); c.ellipse(x, y, r, r, white); }
+            let (x, y) = p(l); c.ellipse(x, y, r, r, white); if h(3) > 0.45 { let (x, y) = p((l + 12.0 + 12.0 * h(4)).min(120.0)); c.ellipse(x, y, r * 0.5, r * 0.5, white); }
+        }
     });
     let blank = small(16, 16, &|c| c.rect(0.0, 0.0, 16.0, 16.0, white));
 
