@@ -79,7 +79,7 @@ impl Game {
     fn parade(&self) -> (usize, usize) { let all = self.run.as_ref().and_then(|r| r.plan?.parade).map_or(0, |p| p.names.iter().filter(|n| n.kind.is_some()).count()); (all - self.bears.iter().filter(|b| b.rank > 0 && b.rank < CHIEF).count().min(all), all) }
     pub(super) fn step_text(&self) -> String {
         let (Some(s), (gone, all)) = (self.step(), self.parade()) else { return String::new() }; let n = self.bears.iter().filter(|b| b.awake).count();
-        let how = if n > 0 { format!("{n} LOOKING FOR YOU") } else if s.act == Do::Roll { format!("{gone} OF {all}") } else { "NOBODY KNOWS YOU ARE HERE".into() };
+        let how = if n > 0 { format!("{n} LOOKING FOR YOU") } else if s.act == Do::Roll { format!("{gone} OF {all}") } else if s.act == Do::Flee { "THEY ARE COMING".into() } else { "NOBODY KNOWS YOU ARE HERE".into() };
         format!("{} · {how}", s.label.trim_end_matches('.').to_uppercase())
     }
 

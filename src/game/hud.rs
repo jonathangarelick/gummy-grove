@@ -174,7 +174,7 @@ impl Game {
             ui.label(sx, 73.0, 21.0, SUN, &format!("x{}", self.combo.min(8)), 0);
             ui.bar(26.0, 104.0, 120.0, 4.0, self.combo_t / 4.0, SUN);
         }
-        if let Some(run) = &self.run { ui.label(26.0, 114.0, 13.0, PINK, &format!("+{} candy", run.candy), 0); }
+        if let Some(run) = self.run.as_ref().filter(|r| r.candy > 0) { ui.label(26.0, 114.0, 13.0, PINK, &format!("+{} candy", run.candy), 0); }
         // boss
         if let Some(f) = self.boss_hp() {
             ui.label(cx, 22.0, 13.0, WHITE, "KING GUMMY", 1);
