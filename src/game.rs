@@ -1332,12 +1332,8 @@ impl Game {
             dk.quad4(mt, [p(-1.0, 1.0), p(1.0, 1.0), p(1.0, -1.0), p(-1.0, -1.0)], [Vec2::new(r.u0, r.v1), Vec2::new(r.u1, r.v1), Vec2::new(r.u1, r.v0), Vec2::new(r.u0, r.v0)]);
         }
         self.decals = dk.m;
-        // lights: muzzle flashes and blasts, then the nearest lamps that are on
+        // lights: muzzle flashes and blasts (the renderer adds the street lamps)
         for l in &self.lights_tmp { self.lights.push([l.pos.extend(l.range), l.color.extend(0.0)]); }
-        let mut lamps: Vec<[Vec4; 2]> = self.world.lamps.iter().filter_map(|l| l.light(self.pal.night)).collect();
-        lamps.sort_by(|a, b| a[0].truncate().distance_squared(cam).total_cmp(&b[0].truncate().distance_squared(cam)));
-        self.lights.extend(lamps.into_iter().take(22));
-        self.lights.truncate(32);
         self.spheres.sort_by(|a, b| a[0].truncate().distance_squared(cam).total_cmp(&b[0].truncate().distance_squared(cam)));
         self.spheres.truncate(48);
         // the weapon in your hands

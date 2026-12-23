@@ -40,18 +40,38 @@ pub fn lin(hex: u32) -> Vec3 {
     let f = |c: u32| ((c & 255) as f32 / 255.0).powf(2.2);
     Vec3::new(f(hex >> 16), f(hex >> 8), f(hex))
 }
-#[derive(Clone, Copy)]
+/// The light at one time of day.
+#[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
-    pub top: Vec3, pub mid: Vec3, pub bot: Vec3, pub fog: Vec3, pub fog_density: f32, pub sun_color: Vec3, pub sun_i: f32, pub sun_dir: Vec3,
-    pub ambient: Vec3, pub exposure: f32, pub night: f32, pub bloom: f32, pub clouds: f32, pub water: Vec3, pub uw: Vec3,
+    pub top: Vec3, pub mid: Vec3, pub far: Vec3, pub bot: Vec3, // the sky overhead, at the horizon toward the sun, at the horizon away from it, and below
+    pub shade: Vec3, pub clouds: f32, pub haze: f32,            // the dark side of the clouds, how many there are, and how thick the air is
+    pub sun_color: Vec3, pub sun_i: f32, pub sun_dir: Vec3, pub sun_size: f32, pub glow: f32, // the moon, after dark
+    pub fill: f32, pub exposure: f32, pub night: f32, pub bloom: f32, pub water: Vec3, pub uw: Vec3, // `fill`: how much kinder than nature to be to the shade
+    pub cool: Vec3, pub warm: Vec3, pub sat: f32,               // the grade: a tint for shadows, one for highlights, and how colourful it all is
 }
 pub fn palette(name: &str) -> Palette {
-    let d = |x: f32, y: f32, z: f32| Vec3::new(x, y, z).normalize();
+    let d = |x: f32, y: f32, z: f32| Vec3::new(x, y, z).normalize(); let v = Vec3::new;
     match name {
-        "sunset" => Palette { top: lin(0x2b3f7c), mid: lin(0xff9a55), bot: lin(0x6b5a50), fog: lin(0xd9b3a0), fog_density: 0.0034, sun_color: Vec3::new(1.0, 0.62, 0.36), sun_i: 5.0, sun_dir: d(75.0, 24.0, -30.0), ambient: lin(0xc0b0cc) * 0.95, exposure: 1.1, night: 0.45, bloom: 0.5, clouds: 0.5, water: lin(0x6a4a44), uw: lin(0x3a4a4a) },
-        "overcast" => Palette { top: lin(0x6f7c8c), mid: lin(0xb9c0c6), bot: lin(0x8a8f92), fog: lin(0xa9b0b6), fog_density: 0.011, sun_color: Vec3::new(0.9, 0.93, 1.0), sun_i: 1.7, sun_dir: d(-30.0, 80.0, 40.0), ambient: lin(0xc8d0dc) * 1.0, exposure: 1.0, night: 0.3, bloom: 0.35, clouds: 0.97, water: lin(0x3c4a4e), uw: lin(0x2c4444) },
-        "night" => Palette { top: lin(0x04060e), mid: lin(0x18223c), bot: lin(0x10121a), fog: lin(0x121a2e), fog_density: 0.007, sun_color: Vec3::new(0.6, 0.72, 1.0), sun_i: 0.95, sun_dir: d(-45.0, 60.0, -35.0), ambient: lin(0x4a5a8a) * 0.85, exposure: 1.7, night: 1.0, bloom: 0.8, clouds: 0.35, water: lin(0x0a1a26), uw: lin(0x061418) },
-        _ => Palette { top: lin(0x2a6fd0), mid: lin(0xbfd6ea), bot: lin(0x8f9aa0), fog: lin(0xb8cbd9), fog_density: 0.0032, sun_color: Vec3::new(1.0, 0.95, 0.84), sun_i: 5.2, sun_dir: d(40.0, 70.0, 28.0), ambient: lin(0x9fc4ee) * 0.62, exposure: 1.0, night: 0.0, bloom: 0.28, clouds: 0.45, water: lin(0x1f5560), uw: lin(0x1c5a5e) },
+        "sunset" => Palette {
+            top: lin(0x3a5aa6), mid: lin(0xffab68), far: lin(0xb996c0), bot: lin(0x7d6a68), shade: lin(0x716698), clouds: 0.5, haze: 0.0022,
+            sun_color: v(1.0, 0.58, 0.28), sun_i: 7.6, sun_dir: d(-62.0, 30.0, 48.0), sun_size: 0.03, glow: 0.5,
+            fill: 1.5, exposure: 1.25, night: 0.45, bloom: 0.5, water: lin(0x2f5058), uw: lin(0x3a4a4a), cool: v(0.93, 0.97, 1.12), warm: v(1.05, 1.0, 0.93), sat: 1.0,
+        },
+        "overcast" => Palette {
+            top: lin(0x8a98a8), mid: lin(0xc9cfd2), far: lin(0xb4bcc4), bot: lin(0x8a8f92), shade: lin(0x909ca8), clouds: 0.95, haze: 0.0042,
+            sun_color: v(1.0, 0.95, 0.85), sun_i: 2.5, sun_dir: d(-30.0, 80.0, 40.0), sun_size: 0.14, glow: 0.2,
+            fill: 1.2, exposure: 1.1, night: 0.3, bloom: 0.35, water: lin(0x35545a), uw: lin(0x2c4444), cool: v(0.95, 1.0, 1.06), warm: v(1.04, 1.0, 0.94), sat: 1.16,
+        },
+        "night" => Palette {
+            top: lin(0x101f48), mid: lin(0x44598c), far: lin(0x2c3e6c), bot: lin(0x181f34), shade: lin(0x232f50), clouds: 0.35, haze: 0.0035,
+            sun_color: v(0.6, 0.74, 1.0), sun_i: 0.85, sun_dir: d(-42.0, 52.0, -68.0), sun_size: 0.03, glow: 0.32,
+            fill: 1.3, exposure: 2.2, night: 1.0, bloom: 0.8, water: lin(0x0e2a38), uw: lin(0x061418), cool: v(0.9, 0.98, 1.14), warm: v(1.04, 1.0, 0.94), sat: 1.0,
+        },
+        _ => Palette {
+            top: lin(0x2f74cf), mid: lin(0xcfe0ec), far: lin(0xa9cbe8), bot: lin(0x8f9aa0), shade: lin(0x9db4cc), clouds: 0.42, haze: 0.0014,
+            sun_color: v(1.0, 0.9, 0.72), sun_i: 6.6, sun_dir: d(42.0, 56.0, 38.0), sun_size: 0.02, glow: 0.35,
+            fill: 1.15, exposure: 1.0, night: 0.0, bloom: 0.28, water: lin(0x1f6a70), uw: lin(0x1c5a5e), cool: v(0.96, 1.0, 1.06), warm: v(1.02, 1.0, 0.97), sat: 1.0,
+        },
     }
 }
 
@@ -142,14 +162,14 @@ impl Grid {
     fn cell(&self, x: i32, z: i32) -> &[u16] { let k = (z * GN + x) as usize; &self.item[self.start[k] as usize..self.start[k + 1] as usize] }
 }
 
-/// A light bulb. `day` ones hang indoors and are always on; the rest come on after dark.
+/// A light bulb. `day` ones hang indoors and are always on; the rest come on at dusk.
 #[derive(Clone, Copy)]
 pub struct Lamp { pub pos: Vec3, pub color: Vec3, pub day: bool }
 impl Lamp {
     pub const WARM: Vec3 = Vec3::new(6.5, 4.42, 2.34);
     pub fn new(pos: Vec3) -> Lamp { Lamp { pos, color: Lamp::WARM, day: false } }
     /// Position, reach and colour as the renderer wants them, or nothing if it is off.
-    pub fn light(&self, night: f32) -> Option<[Vec4; 2]> { let on = if self.day { night.max(0.7) } else if night > 0.25 { night } else { return None }; Some([self.pos.extend(if self.day { 9.0 } else { 24.0 }), (self.color * on).extend(0.0)]) }
+    pub fn light(&self, night: f32) -> Option<[Vec4; 2]> { let on = if self.day { 0.7 - 0.35 * night } else if night > 0.25 { night } else { return None }; Some([self.pos.extend(if self.day { 9.0 } else { 13.0 }), (self.color * on * if self.day { 12.0 } else { 3.0 }).extend(0.0)]) }
 }
 #[derive(Clone, Copy)]
 pub struct Statue { pub pos: Vec3, pub scale: f32, pub yaw: f32, pub color: u32, pub pose: u8, pub crown: bool }
