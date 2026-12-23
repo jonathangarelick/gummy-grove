@@ -246,8 +246,7 @@ impl World {
     pub fn new(at: &Atlas) -> World {
         let town = Town::new();
         let mut w = World { nav: Nav::default(), static_mesh: Mesh::default(), static_decals: Mesh::default(), arena_mesh: Mesh::default(), arena_decals: Mesh::default(), solids: Vec::new(), fixed: 0, grid: Grid::default(), last_hit: None, lamps: Vec::new(), static_lamps: Vec::new(), statues: Vec::new(), static_statues: Vec::new(), town };
-        w.build_static(at);
-        w.build_arena(at, 1, &[]);
+        w.build_static(at); // furnished by whoever starts a run or shows the menu
         w
     }
 

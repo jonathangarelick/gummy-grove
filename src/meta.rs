@@ -36,11 +36,16 @@ fn save_path() -> std::path::PathBuf {
     std::path::PathBuf::from(home).join("Library/Application Support/GummyGrove/save.json")
 }
 impl Profile {
-    pub fn load() -> Profile { std::fs::read_to_string(save_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default() }
+    /// A file that makes no sense is put aside, not written over.
+    pub fn load() -> Profile {
+        let p = save_path(); let Ok(b) = std::fs::read(&p) else { return Profile::default() };
+        serde_json::from_slice(&b).unwrap_or_else(|_| { let _ = std::fs::rename(&p, p.with_extension("damaged.json")); Profile::default() })
+    }
     pub fn save(&self) {
         let p = save_path();
         if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-        if let Ok(s) = serde_json::to_string_pretty(self) { let _ = std::fs::write(p, s); }
+        let half = p.with_extension("new"); // a crash halfway leaves the old one alone
+        if let Ok(s) = serde_json::to_string_pretty(self) { if std::fs::write(&half, s).is_ok() { let _ = std::fs::rename(half, p); } }
     }
     pub fn reset(&mut self) { let keep = (self.sens, self.volume, self.scale); *self = Profile::default(); (self.sens, self.volume, self.scale) = keep; }
     pub fn up(&self, id: &str) -> u32 { self.up.get(id).copied().unwrap_or(0) }

@@ -470,7 +470,7 @@ impl Game {
         if slider(ui, inp, x, y, w, "Mouse sensitivity", &mut sens, 0.3, 2.5) { self.profile.sens = sens; }
         y += 62.0;
         let mut vol = self.profile.volume;
-        if slider(ui, inp, x, y, w, "Volume", &mut vol, 0.0, 1.0) { self.profile.volume = vol; self.audio.set_volume(vol); }
+        if slider(ui, inp, x, y, w, if self.audio.muted { "Volume · muted with M" } else { "Volume" }, &mut vol, 0.0, 1.0) { self.profile.volume = vol; self.audio.muted = false; self.audio.set_volume(vol); }
         y += 70.0;
         let ri = RES.iter().position(|r| (r.0 - self.profile.scale).abs() < 0.01).unwrap_or(0);
         let hw = (w - 16.0) / 2.0;
@@ -481,7 +481,7 @@ impl Game {
         y += 74.0;
         y += h3(ui, x, y, "CONTROLS") + 2.0;
         let keys = [("WASD", "move"), ("Shift", "sprint"), ("C", "crouch · slide while moving"), ("Space", "jump · climb ledges"), ("Click", "fire"), ("Right click", "aim down sights"), ("V", "melee"), ("E", "pick up gear"),
-            ("1 2 3 4", "weapons"), ("Q", "last weapon"), ("R", "reload"), ("F", "Sugar Rush"), ("Esc", "pause"), ("F11", "fullscreen")];
+            ("1 2 3 4", "weapons"), ("Q", "last weapon"), ("R", "reload"), ("F", "Sugar Rush"), ("Esc", "pause"), ("F11", "fullscreen"), ("M", "sound off and on"), ("F3", "frame rate in the title bar")];
         for (i, (k, d)) in keys.iter().enumerate() {
             let (kx, ky) = (x + (i % 2) as f32 * (w / 2.0), y + (i / 2) as f32 * 30.0);
             let kw = ui.text_w(k, 12.0) + 16.0;

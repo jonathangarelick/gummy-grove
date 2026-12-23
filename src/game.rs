@@ -23,6 +23,8 @@ use steps::patience;
 // ───────────────────────── small helpers ─────────────────────────
 thread_local! { static RNG: Cell<u32> = const { Cell::new(0x9E37_79B9) }; }
 pub fn rnd() -> f32 { RNG.with(|r| { let mut x = r.get(); x ^= x << 13; x ^= x >> 17; x ^= x << 5; r.set(x); (x & 0xff_ffff) as f32 / 16_777_216.0 }) }
+/// Shuffle, so that no two evenings are alike. Tests and pictures do not, and get the same dice every time.
+pub fn stir(n: u32) { RNG.with(|r| r.set((r.get() ^ n).max(1))) }
 pub fn rr(a: f32, b: f32) -> f32 { a + rnd() * (b - a) }
 pub fn pick<T: Copy>(a: &[T]) -> T { a[((rnd() * a.len() as f32) as usize).min(a.len() - 1)] }
 pub fn chance(p: f32) -> bool { rnd() < p }
@@ -1179,7 +1181,7 @@ impl Game {
         if inp.hit(KeyR) { self.start_reload(); }
         if inp.hit(KeyF) { self.start_rush(); }
         if inp.hit(KeyQ) { let l = self.last_gi; self.switch_to(l); }
-        if inp.hit(KeyM) { self.audio.toggle_mute(); }
+        if inp.hit(KeyM) { self.audio.toggle_mute(); self.announce(if self.audio.muted { "SOUND OFF" } else { "SOUND ON" }, 0); }
         for (i, kc) in [Digit1, Digit2, Digit3, Digit4].iter().enumerate() { if inp.hit(*kc) { self.switch_to(i); } }
         if inp.wheel != 0.0 {
             let owned: Vec<usize> = (0..self.guns.len()).filter(|&i| self.guns[i].owned).collect();

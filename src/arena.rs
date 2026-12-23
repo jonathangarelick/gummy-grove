@@ -1164,6 +1164,7 @@ pub fn build(w: &mut World, at: &Atlas, seed: u32, layout: &[(&str, u32)], k: &m
         if lost.is_empty() { break; }
         things.retain(|t| { let near = |l: &[Vec3]| l.iter().any(|p| p.distance(t.p) < reach + t.h.max_element()); !near(&lost) || !near(&fine) });
     }
+    w.solids.truncate(bare); for t in &things { w.solids.extend(t.solids()); } // the last round may have taken something away
     for t in things {
         let xf = Mat4::from_translation(t.p) * ry(t.rot); k.m.append(&t.b.k.m, xf); dk.m.append(&t.b.dk.m, xf);
         w.lamps.extend(t.b.lamps.iter().map(|l| Lamp { pos: xf.transform_point3(l.pos), ..*l }));

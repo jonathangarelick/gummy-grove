@@ -101,14 +101,14 @@ impl App {
     }
     fn frame(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last).as_secs_f32().min(0.05);
+        let real = (now - self.last).as_secs_f32(); let dt = real.min(0.05);
         self.last = now;
         let mut fix: Option<(u32, u32)> = None;
         self.frames += 1;
         if let Some(n) = self.smoke { // self-test: menu, then a mission, then out
-            if self.frames > 20 { self.slowest = self.slowest.max(dt); }
+            if self.frames == n / 3 + 1 { println!("loading the mission took {:.0} ms", real * 1000.0); } else if self.frames > 20 { self.slowest = self.slowest.max(real); }
             if let Some(c) = self.core.as_mut() {
-                if self.frames == n / 3 { c.game.start_run(1); }
+                if self.frames == n / 3 { c.game.start_run(meta::MISSIONS[0].id); }
                 if self.frames == n / 3 + 20 { c.game.skip_intro(); }
                 if self.frames > n / 2 { c.inp.down.insert(KeyCode::KeyW); c.inp.lmb = self.frames % 30 < 20; c.inp.dx += 3.0; }
                 if self.frames >= n {
@@ -450,6 +450,7 @@ fn main() {
     if args.iter().any(|a| a == "--shot" || a == "--bot" || a == "--uitest") { headless(&args); return; }
     let smoke = args.iter().position(|a| a == "--smoke").map(|i| args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(300));
     if smoke.is_some() { std::env::set_var("GUMMY_SAVE", std::env::temp_dir().join("gummy-grove-test-save.json")); }
+    if smoke.is_none() { game::stir(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos() ^ t.as_secs() as u32)); }
     let el = EventLoop::new().expect("could not start the event loop");
     el.set_control_flow(ControlFlow::Poll);
     let mut app = App { core: None, window: None, layer: None, last: Instant::now(), captured: false, pointer: false, wheel: 0.0, show_fps: false, fps_n: 0, fps_t: Instant::now(), smoke, frames: 0, slowest: 0.0, t0: Instant::now(), attached: false, late: 0 };
