@@ -18,7 +18,7 @@ const BLOOM: [u32; 4] = [0xeea2c8, 0xf4cc48, 0xb98ad4, 0xf4d8e6];
 const BRICKS: [u32; 5] = [0xb9785c, 0xa86a50, 0xc48a6c, 0x9c5f49, 0xb27460];
 const SWEETS: [u32; 7] = [0xf58fb4, 0x7fd0be, 0xf7cf5e, 0x86b4ea, 0xf59a62, 0xb895dc, 0xfbf0dc];
 /// Parts of the hills that are built over although they are nowhere near the town: x, z, reach.
-const CROWDS: [[f32; 3]; 6] = [[222.0, 28.0, 90.0], [-205.0, -45.0, 90.0], [165.0, -190.0, 72.0], [-125.0, -215.0, 70.0], [232.0, 178.0, 62.0], [-215.0, 88.0, 46.0]];
+const CROWDS: [[f32; 3]; 6] = [[222.0, 28.0, 90.0], [-205.0, -45.0, 90.0], [165.0, -190.0, 72.0], [-125.0, -215.0, 70.0], [236.0, 128.0, 50.0], [-215.0, 88.0, 46.0]];
 /// Bare faces of rock, where nothing is built and little grows: x, z, reach.
 const SCARS: [[f32; 3]; 5] = [[-66.0, -222.0, 30.0], [92.0, -238.0, 27.0], [-236.0, 12.0, 26.0], [258.0, -18.0, 32.0], [246.0, 226.0, 24.0]];
 
@@ -118,7 +118,7 @@ fn ground(t: &Town, k: &mut Kit) {
         let p = e * (r / r0); let (x, z) = (p.x, p.y); let (y, s) = (land(x, z), inland(x, z)); let n = noise(x * 0.09, z * 0.09);
         let steep = (land(x + 2.0, z) - y).hypot(land(x, z + 2.0) - y) * 0.5;
         let m = if y < -0.2 || sandy(x, z) && s < 17.0 { SHORE.shade(if y < 0.1 { 0.7 } else { 0.92 + n * 0.1 }) }
-            else if s < 9.0 || steep > 1.0 + n * 0.3 || scar(x, z) > 0.4 { ROCK.shade(0.7 + n * 0.45) }
+            else if s < 9.0 || steep > 1.3 + n * 0.5 || scar(x, z) > 0.4 { ROCK.shade(0.7 + n * 0.45) }
             else if crowd(x, z) > 0.42 { EARTH.shade(0.7 + n * 0.45) } else { WOODS.shade(0.6 + n * 0.5) };
         (v3(x, if j == 0 { y - 5.0 } else { y - 0.05 }, z), p, m)
     });
