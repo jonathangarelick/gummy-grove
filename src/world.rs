@@ -2,10 +2,11 @@
 use crate::house::*;
 use crate::mesh::{Kit, Mesh};
 use crate::nav::Nav;
-use crate::tex::Atlas;
+use crate::tex::{Atlas, SPRAY};
 use crate::town::Town;
 use crate::{arena, backdrop, dress, yards};
-use glam::{Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
+use std::f32::consts::PI;
 
 pub const ARENA_R: f32 = 90.0;
 /// Ground level of the square in the middle of town.
@@ -266,12 +267,22 @@ impl World {
     }
     /// The middle of the square: a half-built house you can climb, floor by floor.
     fn cake(&mut self, at: &Atlas, k: &mut Kit, dk: &mut Kit) {
-        let (mut rng, mut y0, sy) = (Rng(90210), 0.0, SQUARE_Y);
+        let (mut rng, mut cans, mut y0, sy) = (Rng(90210), Rng(77), 0.0, SQUARE_Y);
         for (i, &(half, h)) in CAKE.iter().enumerate() {
             let s = half * 2.0;
             let m = if i == 1 { paint(0x2f9c95) } else { BRICK };
             k.bx(m, s, h - y0 - 0.16, s, 0.0, sy + (h + y0 - 0.16) / 2.0, 0.0).bx(SLAB, s + 0.3, 0.16, s + 0.3, 0.0, sy + h - 0.08, 0.0);
-            if i == 1 { decal(dk, at.frieze, 0.0, sy + (h + y0 - 0.16) / 2.0, half + 0.012, s * 0.96, (h - y0 - 0.16) * 0.96, 0xffffff, 1.0, 0.0, 0.85); }
+            for side in 0..4 { // the dancing bears go all the way round, and the bricks below them belong to whoever has a spray can
+                let old = dk.push(Mat4::from_rotation_y(side as f32 * PI * 0.5)); let (high, z) = (h - y0 - 0.16, half + 0.012); let mut x = -half + cans.r(0.3, 1.1);
+                if i == 1 { decal(dk, at.frieze, 0.0, sy + y0 + high * 0.5, z, s * 0.96, high * 0.96, 0xffffff, 1.0, 0.0, 0.85); }
+                if i == 0 { decal(dk, at.stains[1], 0.0, sy + 0.22, z - 0.005, s, 0.5, 0x3a2c20, 0.55, 0.0, 0.9); }
+                while i == 0 && x < half - 1.2 {
+                    let room = half - 0.2 - x; let r = cans.pick(&at.tags); let w = (cans.r(0.5, 0.68) * r.aspect).min(room);
+                    if cans.chance(0.6) { decal(dk, r, x + w * 0.5, sy + cans.r(0.5, 0.66), z, w, w / r.aspect, cans.pick(&SPRAY), 0.94, cans.r(-0.04, 0.04), 0.9); x += w + cans.r(0.2, 0.9); continue; }
+                    for _ in 0..(1 + cans.below(3)).min((room / 0.5) as usize) { let y = sy + 0.62 + cans.r(-0.03, 0.03); decal(dk, cans.pick(&at.posters), x + 0.25, y, z, 0.43, 0.645, 0xffffff, 0.96, cans.r(-0.05, 0.05), 0.9); x += 0.47; } x += cans.r(0.4, 1.3);
+                }
+                dk.pop(old);
+            }
             for sx in [-1.0, 1.0] { for sz in [-1.0, 1.0] { let (px, pz) = (sx * (half - 0.25), sz * (half - 0.25)); k.cyl(RUST, 0.035, 0.035, v3(px, sy + h, pz), v3(px + rng.r(-0.1, 0.1), sy + h + rng.r(0.7, 1.4), pz), 5, false); } }
             self.solids.push(Solid::boxy(0.0, 0.0, half, half, 0.0, sy + y0 - 1.0, sy + h, true));
             y0 = h;
