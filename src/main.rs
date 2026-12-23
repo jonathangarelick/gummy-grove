@@ -80,7 +80,7 @@ impl Core {
 }
 
 // ───────────────────────── windowed ─────────────────────────
-struct App { core: Option<Core>, window: Option<Window>, layer: Option<MetalLayer>, last: Instant, captured: bool, pointer: bool, wheel: f32, show_fps: bool, fps_n: u32, fps_t: Instant, smoke: Option<u32>, frames: u32, slowest: f32, t0: Instant, attached: bool }
+struct App { core: Option<Core>, window: Option<Window>, layer: Option<MetalLayer>, last: Instant, captured: bool, pointer: bool, wheel: f32, show_fps: bool, fps_n: u32, fps_t: Instant, smoke: Option<u32>, frames: u32, slowest: f32, t0: Instant, attached: bool, late: u32 }
 impl App {
     fn capture(&mut self, on: bool) {
         let Some(w) = &self.window else { return };
@@ -138,6 +138,9 @@ impl App {
         let (want, quit, hot) = (core.game.want_capture, core.game.quit, core.game.ui.hot);
         if core.game.scale_changed { core.game.scale_changed = false; let (w, h) = core.r.size(); core.r.resize(w, h, auto_scale(core.game.profile.scale, w, h)); core.cut_prev = true; }
         let gpu = core.r.gpu_ms;
+        // on "Auto" the picture gives way before the frame rate does: a second of frames that were all too slow costs a tenth of the pixels
+        self.late = if core.game.profile.scale <= 0.0 && gpu > 15.5 { self.late + 1 } else { 0 };
+        if self.late >= 60 && core.r.scale > 0.5 { self.late = 0; let ((w, h), s) = (core.r.size(), (core.r.scale * 0.95).max(0.5)); core.r.resize(w, h, s); core.cut_prev = true; }
         let (iw, ih) = core.r.internal_size();
         if want != self.captured { self.capture(want); }
         if hot != self.pointer { self.pointer = hot; if let Some(w) = &self.window { w.set_cursor(if hot { CursorIcon::Pointer } else { CursorIcon::Default }); } }
@@ -449,6 +452,6 @@ fn main() {
     if smoke.is_some() { std::env::set_var("GUMMY_SAVE", std::env::temp_dir().join("gummy-grove-test-save.json")); }
     let el = EventLoop::new().expect("could not start the event loop");
     el.set_control_flow(ControlFlow::Poll);
-    let mut app = App { core: None, window: None, layer: None, last: Instant::now(), captured: false, pointer: false, wheel: 0.0, show_fps: false, fps_n: 0, fps_t: Instant::now(), smoke, frames: 0, slowest: 0.0, t0: Instant::now(), attached: false };
+    let mut app = App { core: None, window: None, layer: None, last: Instant::now(), captured: false, pointer: false, wheel: 0.0, show_fps: false, fps_n: 0, fps_t: Instant::now(), smoke, frames: 0, slowest: 0.0, t0: Instant::now(), attached: false, late: 0 };
     el.run_app(&mut app).expect("event loop failed");
 }

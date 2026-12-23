@@ -28,6 +28,15 @@ impl Inst { pub fn new(model: Mat4) -> Inst { Inst { model, tint: Vec4::ONE, mis
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct GummyU { pub inv_model: Mat4, pub model: Mat4, pub color: Vec4, pub params: Vec4, pub eyes: [Vec4; 3], pub prims: [Vec4; 32] }
+/// A gummy with the box its parts fit into in the last two slots, so that no more air than need be is marched through.
+fn fitted(g: &GummyU) -> GummyU {
+    let (mut g, mut lo, mut hi) = (*g, Vec4::splat(9.0), Vec4::splat(-9.0));
+    for p in g.prims[..2 * g.params.x as usize].chunks_exact(2) {
+        let (a, b) = (p[0], p[1]); let (q, r) = if a.w > 0.5 { (b, Vec4::splat(b.w)) } else { (a, b) };
+        lo = lo.min(a.min(q) - r); hi = hi.max(a.max(q) + r);
+    }
+    (g.prims[30], g.prims[31]) = (lo - 0.05, hi + 0.05); g
+}
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct Sprite { pub pos: [f32; 3], pub size: f32, pub color: [f32; 4], pub axis: [f32; 3], pub kind: f32 }
@@ -371,7 +380,7 @@ impl Renderer {
         let i_off = self.push(&insts);
         let (dd_v, dd_i) = (self.push(&f.decals.v), self.push(&f.decals.i));
         let sp_off = self.push(f.sprites);
-        let gum_offs: Vec<u64> = f.gummies.iter().map(|gu| self.push(&[*gu])).collect();
+        let gum_offs: Vec<u64> = f.gummies.iter().map(|gu| self.push(&[fitted(gu)])).collect();
         let ui_off = self.push(f.ui);
 
         let t = &self.t;
@@ -440,7 +449,7 @@ impl Renderer {
             let enc = cb.new_render_command_encoder(pass(&[(&t.hdr, None), (&t.lin, None)], Some((&t.depth, None, true))));
             enc.set_render_pipeline_state(&self.p_gum); enc.set_depth_stencil_state(&self.ds_write);
             enc.set_front_facing_winding(MTLWinding::CounterClockwise); enc.set_cull_mode(MTLCullMode::Front);
-            enc.set_vertex_buffer(0, Some(&self.arena), g_off); enc.set_fragment_buffer(0, Some(&self.arena), g_off); enc.set_fragment_textures(0, &[Some(&t.scene), Some(&self.air), Some(&self.sheet)]);
+            enc.set_vertex_buffer(0, Some(&self.arena), g_off); enc.set_fragment_buffer(0, Some(&self.arena), g_off); enc.set_fragment_textures(0, &[Some(&t.scene), Some(&self.air), Some(&self.sheet), Some(&t.rt_filt)]);
             for &off in &gum_offs { enc.set_vertex_buffer(1, Some(&self.arena), off); enc.set_fragment_buffer(1, Some(&self.arena), off); enc.draw_primitives(tri, 0, 36); }
             enc.end_encoding();
         }
