@@ -17,7 +17,7 @@ pub const SEABED: f32 = -5.2;
 pub const SPAWN: (f32, f32) = (0.0, ARENA_R - 9.0);
 pub const BAY: f32 = 0.72; // half-angle of the waterfront, centred on +Z
 /// Anything this much above your feet or less, you simply walk up.
-pub const STEP: f32 = 0.4;
+pub const STEP: f32 = 0.46;
 
 /// mulberry32, so every mission's layout is the same each time.
 pub struct Rng(pub u32);

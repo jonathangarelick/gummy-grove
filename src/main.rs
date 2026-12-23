@@ -243,7 +243,8 @@ fn bot(g: &mut Game, inp: &mut Input, n: u32, god: bool) {
         let c = b.zone(0.0, if (n / 300) % 2 == 0 { 1.6 } else { 0.85 }, 0.02);
         let d = c.distance(eye);
         if near.map_or(true, |x| d < x.0) { near = Some((d, c)); }
-        if g.world.seg_blocked(eye, c) < 0.0 && seen.map_or(true, |x| d < x.0) { seen = Some((d, c)); }
+        let gun = eye + (c - eye).cross(Vec3::Y).normalize_or_zero() * 0.2 - Vec3::Y * 0.15; // it sticks out to the right, and a corner may be in its way
+        if g.world.seg_blocked(eye, c) < 0.0 && g.world.seg_blocked(gun, c) < 0.0 && seen.map_or(true, |x| d < x.0) { seen = Some((d, c)); }
     }
     let look = |g: &mut Game, c: Vec3| { let d = c - eye; g.player.yaw = (-d.x).atan2(-d.z); g.player.pitch = d.y.atan2(d.x.hypot(d.z)).clamp(-1.4, 1.4); };
     let goal = g.goal(); let waiting = g.step().is_some_and(|s| s.act == meta::Do::Roll);
@@ -278,14 +279,15 @@ fn walk(g: &mut Game, inp: &mut Input, n: u32, goal: Vec3) {
     use KeyCode::*;
     if !g.player.on_ground { inp.down.insert(KeyW); return; } // no second thoughts in mid-air
     let way = g.world.nav.route(g.player.pos, goal);
-    let Some(first) = way.first() else { inp.down.insert(KeyW); if n % 40 == 0 { inp.pressed.push(Space); } return; };
+    let edge = way.len() > 1 && way[1].jump && way[0].to.distance(g.player.pos) < 0.7; // close enough to where the jump begins
+    let Some(first) = way.get(edge as usize) else { inp.down.insert(KeyW); if n % 40 == 0 { inp.pressed.push(Space); } return; };
     let to = if first.jump { *first } else { let a = g.world.nav.spot(g.player.pos, false).unwrap_or(0); *way.iter().take(16).take_while(|w| !w.jump).filter(|w| g.world.nav.straight(a, w.to, false)).last().unwrap_or(first) };
     let d = to.to - g.player.pos; let l = d.x.hypot(d.z);
     if l > 0.05 { g.player.yaw = (-d.x).atan2(-d.z); g.player.pitch = (d.y * 0.5).atan2(l.max(1.0)).clamp(-0.6, 0.6); }
     inp.down.insert(KeyW); if l > 2.0 { inp.down.insert(ShiftLeft); }
     if to.jump && d.y > 0.3 { // hop on the spot, then reach for the edge
         inp.down.remove(&ShiftLeft); if l < 1.6 && (n / 40) % 4 != 3 { inp.down.remove(&KeyW); } if n % 20 == 0 { inp.pressed.push(Space); }
-    }
+    } else if to.jump && n % 20 == 0 { inp.pressed.push(Space); } // down, but there may be a parapet to get over
 }
 fn headless(args: &[String]) {
     let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();

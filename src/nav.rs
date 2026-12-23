@@ -13,6 +13,8 @@ const TALL: f32 = 1.9;
 /// The most a bear hops up in one go (enough for a roof from the alley above it), and the most it lets itself drop.
 pub const HOP: f32 = 3.3;
 const DROP: f32 = 4.6;
+/// A wall round a roof that is no higher than this gets hopped over on the way.
+const LEDGE: f32 = 0.68;
 /// What the King needs.
 const KING: (f32, f32) = (1.7, 6.2);
 const FAR: u16 = u16::MAX;
@@ -76,7 +78,7 @@ impl Nav {
             if self.near[n as usize][d] != NONE { continue; }
             for r in 1..=3 {
                 let (a, b) = (i + DIRS[d].0 * r, j + DIRS[d].1 * r); let (x, z) = (cx(a), cx(b));
-                if !w.clear(x, z, 0.3, y + 0.45, y + TALL) { break; }
+                if !w.clear(x, z, 0.3, y + LEDGE, y + TALL) { break; }
                 let Some(m) = self.at(a, b).filter(|&m| self.y[m as usize] < y + 0.4).last() else { continue };
                 let fall = y - self.y[m as usize]; if fall < 0.46 { break; } if fall > DROP { continue; }
                 if !w.clear(x, z, 0.3, self.y[m as usize] + 0.45, y + 0.5) { continue; }
