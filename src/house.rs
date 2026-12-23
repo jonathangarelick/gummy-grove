@@ -205,7 +205,7 @@ fn shop(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32) {
     k.rect_xy(m, o.x0, o.x1, low, o.y1, -dp); k.bx(m.tile(0.1), w, 0.06, 0.05, cx, low + 0.03, -dp + 0.02).bx(mat(L_IRON, 0x8d9092, 0.0, 0.3), w, 0.24, 0.14, cx, o.y1 - 0.12, -dp + 0.08);
     for x in [o.x0 + 0.035, o.x1 - 0.035] { k.bx(BARS, 0.07, o.y1 - o.y0, 0.06, x, (o.y0 + o.y1) * 0.5, -dp + 0.03); }
     if low <= o.y0 { return; }
-    let (z, tint) = (-1.05, r.pick(&PL)); let inside = |k: f32| mat(L_FLAT, tint, 0.9, 0.0).shade(k).night(0.4); let c = |x: f32, y: f32, z: f32| v3(x, y, z);
+    let (z, tint) = (-1.05, r.pick(&PL)); let inside = |k: f32| mat(L_FLAT, tint, 0.9, 0.0).shade(k).glow(0.012).night(0.5); let c = |x: f32, y: f32, z: f32| v3(x, y, z);
     k.rect_xy(inside(0.6), o.x0, o.x1, o.y0, o.y1, z); k.quad(SLAB.shade(0.7), c(o.x0, o.y0, -dp), c(o.x1, o.y0, -dp), c(o.x1, o.y0, z), c(o.x0, o.y0, z)); k.quad(inside(0.5), c(o.x0, o.y1, z), c(o.x1, o.y1, z), c(o.x1, o.y1, -dp), c(o.x0, o.y1, -dp));
     for x in [o.x0, o.x1] { k.quad(inside(0.5), c(x, o.y0, z), c(x, o.y0, -dp), c(x, o.y1, -dp), c(x, o.y1, z)); }
     for s in 0..4 {

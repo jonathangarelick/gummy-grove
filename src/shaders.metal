@@ -139,7 +139,7 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     if (layer == 0u) {
         float3 c = in.color.rgb; GFrag f;
         f.albedo = float4(c, in.mat.z); f.normal = float4(N, in.mat.y > 0.004 ? in.mat.y : 0.5);
-        f.emissive = float4(c * in.emis.x + float3(1.0, 0.7, 0.36) * in.emis.y * 3.2, 1.0); return f;
+        f.emissive = float4(c * in.emis.x + float3(1.0, 0.7, 0.36) * (in.emis.x > 0.0 ? c : float3(1.0)) * in.emis.y * 3.2, 1.0); return f;   // what glows by day has a colour of its own by night
     }
     float3 p2 = cross(dp2, N), p1 = cross(N, dp1);
     float3 T = p2 * du1.x + p1 * du2.x, B = p2 * du1.y + p1 * du2.y;
@@ -232,8 +232,11 @@ vertex DOut d_vs(uint vid [[vertex_id]], const device Vertex* verts [[buffer(0)]
     return o;
 }
 struct DFrag { float4 albedo [[color(0)]]; float4 normal [[color(1)]]; };
-fragment DFrag d_fs(DOut in [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
+fragment DFrag d_fs(DOut in [[stage_in]], constant Globals& G [[buffer(2)]], texture2d<float> atlas [[texture(0)]], texture2d_array<float> texN [[texture(1)]]) {
     float4 t = atlas.sample(sLin, in.uv) * in.color.a;
+    // pictures wear with the wall they are on: chips and thin places lie still in the world
+    float3 p = worldPos(in.pos.xy * G.res.zw, in.pos.z, G); float2 q = float2(p.x + p.z, p.y), dx = dfdx(q), dy = dfdy(q);
+    if (abs(in.nrm.y) < 0.5) { float4 n = texN.sample(sRep, q * 0.31, WEAR, gradient2d(dx * 0.31, dy * 0.31)), m = texN.sample(sRep, q * 1.3, WEAR, gradient2d(dx * 1.3, dy * 1.3)); float s = n.y * 0.5 + m.z * 0.3 + m.w * 0.2; t *= (1.0 - 0.9 * smoothstep(0.74, 0.76, s)) * (0.88 + 0.12 * m.y); t.rgb *= 0.86 + 0.14 * n.z; }
     DFrag o; o.albedo = float4(t.rgb * in.color.rgb, t.a); o.normal = float4(normalize(in.nrm), t.a); return o;
 }
 
