@@ -64,7 +64,7 @@ fn blade(k: &mut Kit, m: Mat, a: Vec3, d: Vec3, l: f32, w: f32, drop: f32, n: us
 
 // ───────────────────────── the site ─────────────────────────
 /// Where things are being put: the town, the meshes, what is solid (and which solids reach into each three-metre square), the lamps, and dice.
-struct Site<'a> { t: &'a mut Town, at: &'a Atlas, k: &'a mut Kit, dk: &'a mut Kit, solids: &'a mut Vec<Solid>, near: Vec<Vec<u16>>, lamps: &'a mut Vec<Lamp>, rng: Rng, hard: bool }
+struct Site<'a> { t: &'a mut Town, at: &'a Atlas, k: &'a mut Kit, dk: &'a mut Kit, solids: &'a mut Vec<Solid>, near: Vec<Vec<u16>>, lamps: &'a mut Vec<Lamp>, rng: Rng }
 const GN: i32 = 64;
 fn gi(v: f32) -> i32 { ((v / 3.0).floor() as i32 + GN / 2).clamp(0, GN - 1) }
 impl Site<'_> {
@@ -82,15 +82,14 @@ impl Site<'_> {
     /// Model something with its feet at `p` and its front along +Z, turned by `yaw`.
     fn put(&mut self, p: Vec3, yaw: f32, f: impl FnOnce(&mut Self)) { self.frame(Mat4::from_translation(p) * Mat4::from_rotation_y(yaw), f) }
     /// Give what is being modelled some substance: a box round (x, z), or a disc. It goes a little way into the ground, or bears would take the floor under a flowerbed for a place to stand.
-    /// Where nobody can ever get to, nothing needs any.
     fn block(&mut self, x: f32, z: f32, w: f32, d: f32, y0: f32, y1: f32, top: bool) {
-        if !self.hard { return; } let b = self.k.base; let y = b.w_axis.y; let y0 = if y0 > 0.0 { y0 } else { -0.06 };
+        let b = self.k.base; let y = b.w_axis.y; let y0 = if y0 > 0.0 { y0 } else { -0.06 };
         self.solid(Solid::quad([(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(a, c)| {
             let q = b.transform_point3(v3(x + a * w, 0.0, z + c * d)); v2(q.x, q.z)
         }), y + y0, y + y1, 0.0, top));
     }
     fn round(&mut self, x: f32, z: f32, r: f32, y0: f32, y1: f32, top: bool) {
-        if self.hard { let q = self.k.base.transform_point3(v3(x, 0.0, z)); let y0 = if y0 > 0.0 { y0 } else { -0.06 }; self.solid(Solid::disc(q.x, q.z, r, q.y + y0, q.y + y1, top)); }
+        let q = self.k.base.transform_point3(v3(x, 0.0, z)); let y0 = if y0 > 0.0 { y0 } else { -0.06 }; self.solid(Solid::disc(q.x, q.z, r, q.y + y0, q.y + y1, top));
     }
     fn sweet(&mut self) -> u32 { self.rng.pick(&SWEET) }
     /// Stand something against the walls of a place wherever it fits best, or leave it out.
@@ -100,7 +99,7 @@ impl Site<'_> {
 }
 
 pub fn build(t: &mut Town, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<Solid>, lamps: &mut Vec<Lamp>) {
-    let mut s = Site { t, at, k, dk, solids, near: vec![Vec::new(); (GN * GN) as usize], lamps, rng: Rng(0x1a7e), hard: true };
+    let mut s = Site { t, at, k, dk, solids, near: vec![Vec::new(); (GN * GN) as usize], lamps, rng: Rng(0x1a7e) };
     for n in 0..s.solids.len() { s.index(n); }
     let mut tops = tops(s.t);
     ways(&mut s, &mut tops);
@@ -114,7 +113,7 @@ pub fn build(t: &mut Town, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut V
 /// and which spots must stay within reach of each other, with how much room to either side of whoever walks there.
 #[derive(Default)]
 struct Top {
-    y: f32, o: (usize, usize), w: usize, d: usize, cells: Vec<Quad>, xs: Vec<f32>, zs: Vec<f32>, walk: f32, near: bool, live: bool, yard: bool,
+    y: f32, o: (usize, usize), w: usize, d: usize, cells: Vec<Quad>, xs: Vec<f32>, zs: Vec<f32>, walk: f32, near: bool, yard: bool,
     busy: Vec<[f32; 4]>, over: Vec<[f32; 4]>, panes: Vec<[f32; 4]>, high: Vec<[f32; 4]>, gates: Vec<Vec2>, doors: Vec<(usize, usize, usize)>,
 }
 /// Do two rectangles x0, x1, z0, z1 come within `m` of each other?
@@ -149,7 +148,7 @@ impl Top {
         let s = self.size();
         if r[0] < 0.02 || r[2] < 0.02 || r[1] > s.x - 0.02 || r[3] > s.y - 0.02 || self.busy.iter().chain(&self.over).any(|b| meet(&r, b, 0.03)) { return false; }
         if blocks && self.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], self.walk + 0.2)) { return false; }
-        if !blocks || !self.live { return true; }
+        if !blocks { return true; }
         // half-metre squares: which are open, and how many of them can one get to
         let (nx, nz) = ((s.x * 2.0).ceil() as usize, (s.y * 2.0).ceil() as usize); let mut open = vec![true; nx * nz]; let to = |v: f32, n: usize| ((v * 2.0 - 0.5).ceil().max(0.0) as usize).min(n);
         for b in self.busy.iter().chain([&r]) {
@@ -237,7 +236,7 @@ fn plot(s: &Site, i: usize, j: usize, w: usize, d: usize, room: bool) -> Top {
         }
         cells.push(std::array::from_fn(|k| { let ((p, u), (r, v)) = (line[(k + 3) % 4], line[k]); p + u * ((r - p).perp_dot(v) / u.perp_dot(v)) }));
     } }
-    let mut t = Top { walk: if room { 0.62 } else { 0.55 }, live: true, yard: !room, ..Top::new(y, (i, j), w, d, cells) };
+    let mut t = Top { walk: if room { 0.62 } else { 0.55 }, yard: !room, ..Top::new(y, (i, j), w, d, cells) };
     let mid = |i: usize, j: usize| v2(t.xs[i] + t.xs[i + 1], t.zs[j] + t.zs[j + 1]) * 0.5; let half = |i: usize, j: usize| v2(t.xs[i + 1] - t.xs[i], t.zs[j + 1] - t.zs[j]) * 0.5;
     let dir = |k: usize| v2(D4[k].0 as f32, D4[k].1 as f32);
     let gates: Vec<Vec2> = ways.iter().flat_map(|&(i, j, k)| {
@@ -310,10 +309,7 @@ fn ways(s: &mut Site, tops: &mut [Top]) {
             count[kind as usize] += 1; for f in [a, b] { got[of[s.t.fronts[f].lot]] = true; }
         }
     }
-    // who can stand on what (you jump higher than a bear), and where a neighbour must be able to step across
-    let mut q: Vec<usize> = (0..n).filter(|&a| got[of[a]]).collect(); for &a in &q { tops[a].live = true; }
-    let mut beside = vec![Vec::new(); n]; for &(a, b, ..) in &next { beside[a].push(b); }
-    while let Some(a) = q.pop() { for &b in &beside[a] { if !tops[b].live && tops[b].y - tops[a].y < 3.6 { tops[b].live = true; q.push(b); } } }
+    // where a neighbour must be able to step across
     let mut seen = HashSet::new();
     for &(a, b, x, z, k) in &next {
         if (tops[a].y - tops[b].y).abs() < 1.7 && seen.insert((a, b)) {
@@ -483,45 +479,52 @@ const BOARD: Mat = mat(L_WOOD, 0xc9a06a, 0.0, 0.0);
 
 // ───────────────────────── what people keep up there ─────────────────────────
 /// Furnish one roof: tanks first, then the edges, then whatever else fits, always with a way left open between the gates.
+/// There is hardly a roof you cannot get onto, so all of it is solid. The ones behind, with no alley beside them, have little more than what one sees from afar.
 fn furnish(s: &mut Site, top: &mut Top, n: usize, walls: &[usize]) {
-    let seed = s.t.lots[n].seed; s.rng = Rng(seed ^ 0x5a1e); s.hard = top.live && top.near; let (area, fine) = (top.w * top.d, top.near);
-    let tanks = if s.rng.chance(0.1) { 0 } else if area >= 4 && s.rng.chance(0.3) { 2 } else { 1 };
+    let seed = s.t.lots[n].seed; s.rng = Rng(seed ^ 0x5a1e); let (area, fine) = (top.w * top.d, top.near);
+    let tanks = if s.rng.chance(if fine { 0.15 } else { 0.4 }) { 0 } else if area >= 4 && s.rng.chance(0.2) { 2 } else { 1 };
     for _ in 0..tanks {
         let r = s.rng.r(0.64, 0.8); let h = if s.rng.chance(0.3) { s.rng.r(0.8, 1.4) } else { s.rng.r(0.16, 0.42) };
         if let Some((p, yaw)) = top.edge(&mut s.rng, r * 2.1, r * 2.1, true, true) { s.put(p, yaw, |s| cistern(s, r, h, fine)); }
     }
-    let building = area >= 2 && s.rng.chance(if fine { 0.17 } else { 0.12 }); if building { next_floor(s, top, walls, fine); } else { rim(s, top, walls); }
+    let building = area >= 2 && s.rng.chance(if fine { 0.14 } else { 0.12 }); if building { next_floor(s, top, walls, fine); } else { rim(s, top, walls); }
     if area >= 2 && s.rng.chance(if fine { 0.25 } else { 0.12 }) {
         let (w, d) = (s.rng.r(2.3, 2.8), s.rng.r(2.0, 2.5)); if let Some((p, yaw)) = top.edge(&mut s.rng, w, d, true, false) { s.put(p, yaw, |s| lean_to(s, w, d, fine)); }
     } else if area >= 3 && s.rng.chance(0.2) { if let Some((p, yaw)) = top.edge(&mut s.rng, 1.5, 1.5, true, true) { s.put(p, yaw, hatch); } }
-    let want = if fine { (area as f32 * s.rng.r(0.25, 0.7) + 0.6) as usize } else { (area as f32 * 0.3 * s.rng.f() + 0.3) as usize };
+    let want = if fine { (area as f32 * s.rng.r(0.25, 0.7) + 0.55) as usize } else { (area as f32 * 0.4 * s.rng.f() + 0.3) as usize };
+    let kinds: &[u8] = if !fine { &[0, 0, 1] } else if building { &[0, 0, 1, 2, 5, 5, 6, 7, 7] } else { &[0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] };
     for _ in 0..want {
-        let kind = if !fine { s.rng.pick(&[0, 0, 11, 4]) } else if building { s.rng.pick(&[4, 4, 5, 6, 6, 7, 11, 0, 17]) } else { s.rng.below(20) };
+        let kind = s.rng.pick(kinds);
         let (w, d, blocks) = match kind {
-            0..=2 => (if s.rng.chance(0.5) { 2.5 } else { 4.2 }, 0.5, false), 3 => (1.9, 1.7, true), 4 => (1.05, 0.7, true), 5 => (1.6, 1.3, true), 6 => (0.95, 0.6, true),
-            7 | 8 => (s.rng.r(0.8, 1.3), 0.3, true), 9 => (0.8, 0.8, true), 10 => (1.0, 1.0, true), 11 | 12 => (0.3, 0.3, false), 13 => (2.1, 2.1, true), 14 => (1.7, 0.7, true),
-            15 => (1.3, 0.55, true), 16 | 17 => (0.5, 0.5, true), _ => (1.7, 1.7, true)
+            0 => (if s.rng.chance(0.5) { 2.5 } else { 4.2 }, 0.5, false), 1 => (0.3, 0.3, false), 2 => (s.rng.r(0.8, 1.3), 0.3, true), 3 => (0.8, 0.8, true), 4 | 13 => (0.5, 0.5, true),
+            5 => (1.05, 0.7, true), 6 => (1.6, 1.3, true), 7 => (0.95, 0.6, true), 8 => (1.0, 1.0, true), 9 => (1.9, 1.7, true), 10 => (2.1, 2.1, true), 11 => (1.7, 0.7, true),
+            12 => (1.3, 0.55, true), _ => (1.7, 1.7, true)
         };
         let Some((p, yaw)) = top.edge(&mut s.rng, w, d, false, blocks) else { continue };
-        let north = -yaw; s.put(p, yaw, |s| match kind {
-            0..=2 => washing(s, v3(-w * 0.5, 1.8, 0.0), v3(w * 0.5, 1.8, 0.0), true),
-            3 => table_set(s), 4 => { let h = s.rng.r(0.4, 0.9); heap(s, 1, w, h, d); s.block(0.0, 0.0, w, d, 0.0, h, true); } 5 => sand(s), 6 => bags(s), 7 | 8 => tins(s, w), 9 => tyre(s),
-            10 => s.frame(Mat4::from_rotation_y(north), dish_big), 11 | 12 => s.frame(Mat4::from_rotation_y(north), aerial), 13 => pool(s), 14 => grill(s), 15 => speakers(s),
-            16 => football(s.k, 0.0, 0.11, 0.0), 17 => gas(s), _ => sunbath(s)
+        s.put(p, yaw, |s| match kind {
+            0 => washing(s, v3(-w * 0.5, 1.8, 0.0), v3(w * 0.5, 1.8, 0.0), true), 1 => s.frame(Mat4::from_rotation_y(-yaw), aerial), 2 => tins(s, w), 3 => tyre(s), 4 => football(s.k, 0.0, 0.11, 0.0),
+            5 => { let h = s.rng.r(0.4, 0.9); heap(s, 1, w, h, d); s.block(0.0, 0.0, w, d, 0.0, h, true); } 6 => sand(s), 7 => bags(s), 8 => s.frame(Mat4::from_rotation_y(-yaw), dish_big),
+            9 => table_set(s), 10 => pool(s), 11 => grill(s), 12 => speakers(s), 13 => gas(s), _ => sunbath(s)
         });
     }
 }
-/// A parapet, a railing or a row of herbs along some of the edges.
+/// A parapet, a railing or only a kerb along some of the edges. On the roofs behind it is always a kerb: low enough to step over, so it need not be solid.
 fn rim(s: &mut Site, top: &mut Top, walls: &[usize]) {
-    let style = s.rng.below(9); if style > 3 { return; } let c = s.sweet(); let h = if style == 2 { 0.95 } else { s.rng.r(0.5, 0.85) };
-    let on_sides: [bool; 4] = std::array::from_fn(|_| s.rng.chance(0.6));
+    let style = s.rng.below(10); if style > 3 { return; } let c = s.sweet();
+    let (style, h) = if !top.near || style == 3 { (style % 2, 0.25) } else if style == 2 { (2, 0.95) } else { (style, s.rng.r(0.5, 0.85)) };
+    let on_sides: [bool; 4] = std::array::from_fn(|_| s.rng.chance(if top.near { 0.5 } else { 0.6 }));
     // one stretch always stays open, the one with the shortest way down
     let way_out = walls.iter().copied().min_by(|&a, &b| { let d = |f: usize| s.t.fronts[f].y1 - s.t.fronts[f].g0.max(s.t.fronts[f].g1); d(a).total_cmp(&d(b)) });
+    let mut runs: Vec<(usize, f32, [Vec2; 2], [Vec2; 2])> = Vec::new(); // what is in line makes one solid: its side, where it ends, and the corners at both ends
     for &w in walls {
         let f = &s.t.fronts[w]; let (xf, x0, x1) = (f.xf * Mat4::from_translation(v3(0.0, f.y1, 0.0)), f.x0, f.x1);
         if !on_sides[f.side] || Some(w) == way_out || f.y1 - f.g0.max(f.g1) < 1.7 { continue; }
         let r = top.strip(f, 0.0, 1.0, -0.16, 0.0); if top.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], 0.75)) || top.busy.iter().any(|b| meet(&r, b, 0.0)) { continue; }
-        top.busy.push(r); let mid = (x0 + x1) * 0.5;
+        top.busy.push(r); let mid = (x0 + x1) * 0.5; let end = |x: f32| [0.0, -0.14].map(|z| { let p = f.at(x, 0.0, z); v2(p.x, p.z) }); let (a, b) = (end(x0), end(x1));
+        match runs.last_mut() {
+            Some(e) if e.0 == f.side && (e.1 - x0).abs() < 0.01 && (b[0] - e.2[0]).normalize().perp_dot(a[0] - e.2[0]).abs() < 0.06 => { e.1 = x1; e.3 = b; }
+            _ => runs.push((f.side, x1, a, b)),
+        }
         s.frame(xf, |s| {
             match style {
                 2 => {
@@ -531,9 +534,9 @@ fn rim(s: &mut Site, top: &mut Top, walls: &[usize]) {
                 1 => { on(s.k, paint(c), x1 - x0, h, 0.13, mid, 0.0, -0.07); on(s.k, SLAB, x1 - x0, 0.05, 0.2, mid, h, -0.07); }
                 _ => on(s.k, BRICK, x1 - x0, h, 0.13, mid, 0.0, -0.07),
             }
-            s.block(mid, -0.07, x1 - x0, 0.14, 0.0, h, true);
         });
     }
+    if h > 0.3 { for (.., a, b) in runs { s.solid(Solid::quad([a[0], a[1], b[1], b[0]], top.y - 0.06, top.y + h, 0.0, true)); } }
 }
 /// The floor that will be built one day: columns with the iron still sticking out, and brick walls that stop halfway.
 fn next_floor(s: &mut Site, top: &mut Top, walls: &[usize], fine: bool) {
@@ -551,23 +554,33 @@ fn next_floor(s: &mut Site, top: &mut Top, walls: &[usize], fine: bool) {
                 });
             }
         }
-        if !s.rng.chance(if fine { 0.6 } else { 0.4 }) { continue; }
+        if !fine || s.rng.chance(0.4) { continue; }
         let r = top.strip(&s.t.fronts[w], 0.0, 1.0, -0.2, 0.0); if top.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], 0.75)) || top.busy.iter().any(|b| meet(&r, b, 0.0)) { continue; }
         top.busy.push(r); let (a, b) = (x0 + 0.22, x1 - 0.22); let kind = s.rng.below(3); let h = tall * s.rng.r(0.55, 1.0); let mid = (a + b) * 0.5;
         s.frame(xf, |s| {
-            let z = -0.13; let sill = h.min(0.9); on(s.k, BRICK, b - a, sill, 0.13, mid, 0.0, z); s.block(mid, z, b - a, 0.14, 0.0, sill, true); if h < 1.2 { return; }
-            // piers either side of a window, or a wall that comes down in steps
-            if kind < 2 {
-                let g = s.rng.r(0.45, 0.65);
-                for (x, w) in [((a + mid - g) * 0.5, mid - g - a), ((b + mid + g) * 0.5, b - mid - g)] { on(s.k, BRICK, w, h - sill, 0.13, x, sill, z); s.block(x, z, w, 0.14, sill, h, true); }
-                if h > 2.0 { on(s.k, CONC, b - a, 0.16, 0.15, mid, h - 0.02, z); }
+            let z = -0.13; let sill = h.min(0.9); on(s.k, BRICK, b - a, sill, 0.13, mid, 0.0, z);
+            if h < 1.2 { s.block(mid, z, b - a, 0.14, 0.0, sill, true); return; }
+            // piers either side of a window, open or boarded up, or a wall that comes down in steps
+            if kind == 0 || kind == 1 && h > 1.6 {
+                let g = s.rng.r(0.45, 0.65); s.block(mid, z, b - a, 0.14, 0.0, if kind == 0 { sill } else { h }, true);
+                for (x, w) in [((a + mid - g) * 0.5, mid - g - a), ((b + mid + g) * 0.5, b - mid - g)] {
+                    on(s.k, BRICK, w, h - sill, 0.13, x, sill, z); if kind == 0 { s.block(x, z, w, 0.14, sill, h, true); }
+                }
+                if h > 1.6 { on(s.k, CONC, b - a, 0.16, 0.15, mid, h - 0.02, z); }
+                if kind == 0 { return; }
+                for y in row(h - sill, 0.2) {
+                    let (m, t) = (BOARD.shade(s.rng.r(0.7, 1.0)), s.rng.r(-0.04, 0.04)); s.k.bxr(m, g * 2.0 + 0.2, 0.17, 0.03, mid, (h + sill) * 0.5 + y, z + 0.08, 0.0, 0.0, t);
+                }
             } else {
                 let n = 4; let left = s.rng.chance(0.5);
                 for i in 0..n {
                     let w = (b - a) / n as f32; let e = (h - sill) * (n - i) as f32 / n as f32; let x = if left { a + w * (i as f32 + 0.5) } else { b - w * (i as f32 + 0.5) };
                     on(s.k, BRICK, w, e, 0.13, x, sill, z);
                 }
-                s.block(if left { a + (b - a) * 0.25 } else { b - (b - a) * 0.25 }, z, (b - a) * 0.5, 0.14, sill, h * 0.8, true);
+                // for the feet it is a slope
+                let (m, low) = (s.k.base, sill + (h - sill) * 0.2); let p = |x: f32, z: f32| { let q = m.transform_point3(v3(x, 0.0, z)); v2(q.x, q.z) };
+                let (l, r) = if left { (h, low) } else { (low, h) };
+                s.solid(Solid::quad([p(a, z + 0.07), p(a, z - 0.07), p(b, z - 0.07), p(b, z + 0.07)], m.w_axis.y - 0.06, m.w_axis.y + l, r - l, true));
             }
         });
     }
@@ -575,11 +588,11 @@ fn next_floor(s: &mut Site, top: &mut Top, walls: &[usize], fine: bool) {
 /// The blue tank that stands on every roof in town, on its little brick plinth.
 fn cistern(s: &mut Site, r: f32, h: f32, fine: bool) {
     let m = if s.rng.chance(0.8) { TUB.shade(s.rng.r(0.85, 1.1)) } else { TUB.tint(s.rng.pick(&[0x4f8fd6, 0x3b7cc4, 0x9fb3bf])) }; let b = if s.rng.chance(0.75) { BRICK } else { CONC };
+    s.round(0.0, 0.0, r * 0.96, 0.0, h + r, false);
     if !fine { on(s.k, b, r * 1.64, h, r * 1.64, 0.0, 0.0, 0.0); turn(s.k, m, v3(0.0, h, 0.0), &[(0.8 * r, 0.0), (r, 0.86 * r), (0.0, 1.1 * r)], 8); return; }
     if h < 0.6 { on(s.k, b, r * 1.64, h - 0.06, r * 1.64, 0.0, 0.0, 0.0); } else { for x in [-1.0, 1.0] { on(s.k, b, 0.24, h - 0.06, r * 1.6, x * (r * 0.82 - 0.12), 0.0, 0.0); } }
     on(s.k, SLAB, r * 1.76, 0.06, r * 1.76, 0.0, h - 0.06, 0.0); s.k.cyl(PVC, 0.03, 0.03, v3(r * 0.5, h + 0.1, r * 0.75), v3(r * 0.5, 0.05, r * 0.95), 3, false);
     turn(s.k, m, v3(0.0, h, 0.0), &[(0.8 * r, 0.0), (0.93 * r, 0.77 * r), (r, 0.79 * r), (r, 0.89 * r), (0.0, 1.09 * r)], 10);
-    s.round(0.0, 0.0, r * 0.96, 0.0, h + r, false);
 }
 /// A sheet of something with an upper and a lower side: corners left to right along the front, then the back.
 fn sheet(k: &mut Kit, m: Mat, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
@@ -692,7 +705,7 @@ fn bloom(k: &mut Kit, m: Mat, c: Vec3, r: f32) {
 fn tyre(s: &mut Site) {
     let m = if s.rng.chance(0.7) { plastic(s.rng.pick(&SWEET)) } else { TIRE }; turn(s.k, m, Vec3::ZERO, &[(0.31, 0.0), (0.36, 0.06), (0.36, 0.15), (0.31, 0.2), (0.21, 0.2)], 11);
     turn(s.k, SOIL, v3(0.0, 0.17, 0.0), &[(0.25, 0.0), (0.0, 0.03)], 6);
-    for i in 0..3 { let a = i as f32 * 2.1 + 0.4; s.put(v3(a.sin() * 0.12, 0.17, a.cos() * 0.12), a, lettuce); } s.round(0.0, 0.0, 0.34, 0.0, 0.2, true);
+    for i in 0..3 { let a = i as f32 * 2.1 + 0.4; s.put(v3(a.sin() * 0.12, 0.17, a.cos() * 0.12), a, lettuce); }
 }
 fn lettuce(s: &mut Site) {
     let g = LEAF.tint(s.rng.pick(&[0x86b83e, 0x9cc94e, 0x6ea53a, 0x7d3f5a]));
@@ -852,7 +865,7 @@ fn across(s: &mut Site, t: &Top, h: f32, east: bool, u: f32) -> Option<(Vec3, Ve
     (0..12).find_map(|i| hold(l * (u + 0.07 * (i / 2) as f32 * if i % 2 == 0 { 1.0 } else { -1.0 }).clamp(0.06, 0.94))).map(|(p, q)| (p + Vec3::Y * h, q + Vec3::Y * h))
 }
 fn yards(s: &mut Site) {
-    s.hard = true; let any = 15; let mut n = 0; let mut yard = |s: &mut Site, i: usize, j: usize, w: usize, d: usize| { n += 1; s.rng = Rng(0x9a7d + n); plot(s, i, j, w, d, false) };
+    let any = 15; let mut n = 0; let mut yard = |s: &mut Site, i: usize, j: usize, w: usize, d: usize| { n += 1; s.rng = Rng(0x9a7d + n); plot(s, i, j, w, d, false) };
     // the barber works outside when it is hot, and it is always hot
     let mut t = yard(s, 15, 43, 4, 3); s.set(&mut t, any, 2.7, 1.7, false, open_air_barber);
     s.set(&mut t, any, 1.9, 0.6, false, |s| for x in [-0.62, 0.0, 0.62] {
@@ -1368,7 +1381,7 @@ fn rooms(s: &mut Site) {
     for n in 0..12 {
         let Some(c) = (0..N * N).find(|c| s.t.cell((c % N) as i32, (c / N) as i32).kind == Kind::Room(n as u8)) else { continue }; let (i, j) = (c % N, c / N);
         let run = |a: i32, b: i32| (1..4).take_while(|e| s.t.cell(i as i32 + a * e, j as i32 + b * e).kind == Kind::Room(n as u8)).count() + 1;
-        let mut top = plot(s, i, j, run(1, 0), run(0, 1), true); let (floor_m, dado, light, sign) = ROOMS[n]; s.rng = Rng(0x700 + n as u32); s.hard = true;
+        let mut top = plot(s, i, j, run(1, 0), run(0, 1), true); let (floor_m, dado, light, sign) = ROOMS[n]; s.rng = Rng(0x700 + n as u32);
         let chequer = [3, 5, 6, 11].contains(&n);
         for q in &top.cells {
             let at = |u: f32, v: f32| q[0].lerp(q[1], u).lerp(q[3].lerp(q[2], u), v); floor(s.k, if chequer { TILES.tint(CREAM) } else { floor_m }, q, top.y + 0.012);
@@ -1701,12 +1714,10 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
             s.set(t, no, 3.9, 2.15, true, |s| {
                 for x in [-0.98, 0.98] {
                     s.put(v3(x, 0.95, -0.9), 0.0, |s| {
-                        s.hard = false;
                         shelves(s, wood, 1.9, 1.35, 0.28, 3, |s, j, y| for x in row(1.8, 0.15) {
                             if !s.rng.chance(0.9) { continue; }
                             let c = s.rng.pick(&[0x3f7a3a, 0x7a4a22, 0xe5485d, 0xf6cd45, 0x4c9fdd, 0xf08ab6, 0xd8e8ea]); let h = s.rng.r(0.24, 0.34) - 0.02 * j as f32; bottle(s.k, c, x, y, 0.0, h);
                         });
-                        s.hard = true;
                     });
                 }
                 on(s.k, WOODP, 3.85, 0.92, 0.36, 0.0, 0.0, -0.87); s.block(0.0, -0.87, 3.85, 0.36, 0.0, 2.3, true);
@@ -2141,7 +2152,7 @@ fn climbers(s: &mut Site) {
     for (_, id) in order {
         let f = &mut s.t.fronts[id]; let p = f.at((f.x0 + f.x1) * 0.5, 0.0, 0.0); let p = v2(p.x, p.z); if put.iter().any(|q| q.distance(p) < 6.5) { continue; }
         let (xf, y1, g) = (f.xf, f.y1, f.g0.max(f.g1));
-        if f.top && n < 58 {
+        if f.top && n < 70 {
             // each strand stops short of whatever window or sign is under it
             let (w, a) = (f.x1 - f.x0 - 0.3, s.rng.r(0.0, TAU)); let c = (w / 0.27) as usize; let most = (y1 - g - 0.8).min(2.6);
             let strands: Vec<(f32, f32)> = (0..=c).map(|i| {
