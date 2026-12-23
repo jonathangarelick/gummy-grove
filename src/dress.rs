@@ -339,7 +339,7 @@ fn show(k: &mut Kit, rng: &mut Rng, kind: usize, w: f32, h: f32) -> Vec<[f32; 5]
                     bead(k, gloss(0x7aa83a).shade(rng.r(0.75, 1.1)), Vec3::splat(0.12), v3(x + a.cos() * d, 0.11 + r as f32 * 0.17, 0.3 + a.sin() * d), true);
                 }
                 let q = v3(x, 0.46, 0.3); bead(k, gloss(0xf4efe2), v3(0.12, 0.1, 0.12), q, true); k.cyl(gloss(0xe8304a), 0.01, 0.01, q, q + v3(0.08, 0.28, 0.03), 4, false);
-                out.push([x - 0.25, x + 0.25, 0.05, 0.55, 0.5]);
+                out.push([x - 0.23, x + 0.23, 0.07, 0.53, 0.46]);
             }
             out
         }
@@ -351,7 +351,7 @@ fn show(k: &mut Kit, rng: &mut Rng, kind: usize, w: f32, h: f32) -> Vec<[f32; 5]
                 }
                 k.bx(WOODP, w - 0.1, y, 0.2, 0.0, y * 0.5, z - 0.04);
             }
-            for x in [-0.7, 0.55] { bananas(k, v3(x * e, h - 0.02, 0.12)); } vec![[-e, e, 0.0, 0.58, 0.55]]
+            for x in [-0.7, 0.55] { bananas(k, v3(x * e, h - 0.02, 0.12)); } vec![[-e, e, 0.27, 0.6, 0.36], [-e, e, 0.03, 0.38, 0.64]]
         }
         2 => {
             let t = 0.62; k.bx(paint(rng.pick(&PL)), w - 0.1, t, 0.36, 0.0, t * 0.5, 0.24).bx(gloss(0xfff6ea), w, 0.04, 0.44, 0.0, t + 0.02, 0.24); let y = t + 0.04; let s = rng.sign();
@@ -360,10 +360,11 @@ fn show(k: &mut Kit, rng: &mut Rng, kind: usize, w: f32, h: f32) -> Vec<[f32; 5]
             let c = v3(-s * (e - 1.3).min(e - 0.2) * 0.25, y, 0.34); k.cyl(gloss(hue), 0.05, 0.07, c, c + Vec3::Y * 0.12, 7, false);
             for i in 0..5 { let a = i as f32 * 1.25; lolly(k, SWEETS[(i * 3) % 8], c + v3(a.cos() * 0.03, 0.08, a.sin() * 0.02), rng.r(0.16, 0.34), 0.055); } vec![[-e, e, 0.0, 0.46, t + 0.04]] }
         4 => {
-            let r = gloss(0xc8283c); let old = at(k, 0.0, 0.0, 0.3, rng.r(-0.5, 0.5));
+            let r = gloss(0xc8283c); let old = at(k, 0.0, 0.0, 0.3, rng.r(-0.25, 0.25));
             k.cyl(TIN, 0.2, 0.19, Vec3::ZERO, v3(0.0, 0.04, 0.0), 10, true).cyl(TIN, 0.04, 0.04, v3(0.0, 0.04, 0.0), v3(0.0, 0.42, 0.0), 6, false).bx(r, 0.48, 0.12, 0.46, 0.0, 0.48, 0.02)
                 .bxr(r, 0.44, 0.56, 0.1, 0.0, 0.84, -0.22, -0.12, 0.0, 0.0).bx(r, 0.28, 0.16, 0.08, 0.0, 1.22, -0.27).bx(TIN, 0.34, 0.03, 0.14, 0.0, 0.14, 0.3);
-            for s in [-0.27, 0.27] { k.bx(r, 0.07, 0.06, 0.38, s, 0.68, 0.0).bx(TIN, 0.03, 0.18, 0.04, s, 0.57, 0.12); } k.pop(old); vec![[-0.27, 0.27, 0.04, 0.58, 1.1]]
+            for s in [-0.27, 0.27] { k.bx(r, 0.07, 0.06, 0.38, s, 0.68, 0.0).bx(TIN, 0.03, 0.18, 0.04, s, 0.57, 0.12); } k.pop(old);
+            vec![[-0.27, 0.27, 0.12, 0.58, 0.66], [-0.24, 0.24, 0.01, 0.13, 1.26]]
         }
         5 => {
             let s = rng.sign(); let mut out = Vec::new(); for i in 0..if w > 2.1 { 2 } else { 1 }
@@ -436,7 +437,7 @@ fn show(k: &mut Kit, rng: &mut Rng, kind: usize, w: f32, h: f32) -> Vec<[f32; 5]
                 let t = i as f32 * 2.4; let r = 0.18 + (i % 3) as f32 * 0.04; let p = q + v3(t.cos() * r, 0.1, t.sin() * r); let d = v3((t * 3.0).cos(), 0.0, (t * 3.0).sin()) * 0.018;
                 k.quad(gloss(SWEETS[i % 8]), p - d, p - d + Vec3::Y * 0.012, p + d + Vec3::Y * 0.012, p + d);
             }
-            vec![[a - 0.3, a + 0.3, 0.01, 0.6, 0.5], [b - 0.3, b + 0.3, 0.01, 0.6, 0.5]]
+            vec![[a - 0.27, a + 0.27, 0.04, 0.58, 0.5], [b - 0.27, b + 0.27, 0.04, 0.58, 0.5]]
         }
     }
 }
@@ -645,7 +646,7 @@ impl Dress<'_> {
 
 // ───────────────────────── the Escadaria Doce ─────────────────────────
 /// Its flights from the square up: first column, top row, bottom row, and how far from its foot the picture on it falls into place. All are three columns wide.
-const FLIGHTS: [(usize, usize, usize, f32); 4] = [(28, 20, 23, 9.0), (28, 16, 18, 2.2), (32, 11, 13, 6.0), (32, 6, 9, 6.0)];
+const FLIGHTS: [(usize, usize, usize, f32); 4] = [(28, 20, 23, 9.0), (28, 16, 18, 1.6), (32, 11, 13, 6.0), (32, 6, 9, 6.0)];
 const DOCE: [[u8; 5]; 4] = [[6, 5, 5, 5, 6], [7, 5, 5, 5, 7], [7, 4, 4, 4, 7], [7, 4, 6, 4, 7]];
 /// A heart, a bear, a sweet and a flower, eight tiles by eight.
 const QUILT: [u64; 4] = [0x0066ffffff7e3c18, 0x00c3ffdbffe7ff7e, 0x81db7effff7edb81, 0x185a3cffff3c5a18];
@@ -666,10 +667,10 @@ fn picture(n: usize, c: i32, r: i32, u: f32, v: f32) -> u32 {
         }
         1 => { // the name of the stairs, for whoever has just made it up the first flight
             let on = |u: f32, v: f32| {
-                let (x, y) = (((u + 0.495) / 0.066).floor() as i32, ((v + 0.46) / 0.115).floor() as i32);
+                let (x, y) = (((u + 0.51) / 0.068).floor() as i32, ((v + 0.42) / 0.12).floor() as i32);
                 (0..15).contains(&x) && (0..5).contains(&y) && x % 4 < 3 && DOCE[(x / 4) as usize][(4 - y) as usize] >> (2 - x % 4) & 1 == 1
             };
-            if on(u, v) { return 0xfff6ea; } if on(u - 0.03, v + 0.03) { return 0x7a1a70; } if u.abs() < 0.56 && (-0.56..0.2).contains(&v) { return 0xf0306e; }
+            if on(u, v) { return 0xfff6ea; } if on(u - 0.03, v + 0.03) { return 0x7a1a70; } if u.abs() < 0.575 && (-0.52..0.27).contains(&v) { return 0xf0306e; }
             if (((v + 0.14).atan2(u) / PI * 10.0 + 0.5).floor() as i32).rem_euclid(2) == 0 { 0xff96be } else { 0xffd0e0 }
         }
         2 => {
@@ -1004,6 +1005,7 @@ fn emblem(k: &mut Kit, kind: usize) {
 impl Dress<'_> {
     /// Is there no lamp yet within `d` of a point?
     fn dark(&self, p: Vec3, d: f32) -> bool { !self.lamps.iter().any(|l| (l.pos.x - p.x).hypot(l.pos.z - p.z) + (l.pos.y - p.y).abs() * 1.2 < d) }
+    /// Every shop gets its sign, an awning, its trade hanging over the pavement, a bulb, and goods outside if there is room.
     fn shops(&mut self) {
         let ids: Vec<usize> = (0..self.t.fronts.len()).filter(|&f| self.t.fronts[f].doors.iter().any(|o| o.kind == Op::Shop)).collect();
         for (n, f) in ids.into_iter().enumerate() {
@@ -1056,7 +1058,7 @@ impl Dress<'_> {
             self.on(f, x, g, 0.44, rng.r(-0.06, 0.06), |k| table(k, rng, hue)); self.block(f, x - 0.37, x + 0.37, 0.07, 0.81, 0.75);
             for s in [-1.0, 1.0] {
                 let (z, t) = (0.42 + rng.r(-0.06, 0.08), s * -PI * 0.5 + rng.r(-0.25, 0.25)); self.on(f, x + s * 0.7, g, z, t, |k| chair(k, hue));
-                self.block(f, x + s * 0.7 - 0.22, x + s * 0.7 + 0.22, z - 0.22, z + 0.22, 0.86);
+                for (a, b, h) in [(0.48, 0.92, 0.46), (0.9, 1.0, 0.86)] { self.block(f, (x + s * a).min(x + s * b), (x + s * a).max(x + s * b), z - 0.22, z + 0.22, h); }
             }
         }
     }
@@ -1116,8 +1118,8 @@ impl Dress<'_> {
                 }
             }
             else if rng.chance(0.2 * much) { self.shelf(f, &mut rng); }
-            for _ in 0..rng.below(3) { if !rng.chance(much) { continue; }
-                let x = self.tread(f, rng.r(x0 + 0.2, (x1 - 0.2).max(x0 + 0.2))); let y = self.foot(f, x); let what = rng.f();
+            for _ in 0..rng.below(3) {
+                if !rng.chance(much) { continue; } let x = self.tread(f, rng.r(x0 + 0.2, (x1 - 0.2).max(x0 + 0.2))); let y = self.foot(f, x); let what = rng.f();
                 if what < 0.17 { let (r, h) = (rng.r(0.1, 0.18), rng.r(0.4, 0.9)); self.pot(f, x, r, h, &mut rng); }
                 else if what < 0.26 { if self.put(f, x, y, 0.34, 0.5) { let c = rng.pick(&SWEETS); self.on(f, x, y, 0.2, rng.r(-2.0, 2.0), |k| bucket(k, c)); } }
                 else if what < 0.36 { if self.put(f, x, y, 0.3, 1.4) { let c = rng.pick(&SWEETS); self.on(f, x, y, 0.0, 0.0, |k| broom(k, c)); } }
@@ -1129,7 +1131,8 @@ impl Dress<'_> {
                     }
                 }
                 else if what < 0.7 && self.room(f, x, 0.5, 0.56, 0.9) && self.put(f, x, y, 0.54, 0.9) {
-                    let c = rng.pick(&PLASTIC); let t = rng.r(-0.3, 0.3); self.on(f, x, y, 0.32, t, |k| chair(k, c)); self.block(f, x - 0.22, x + 0.22, 0.06, 0.55, 0.86);
+                    let c = rng.pick(&PLASTIC); let t = rng.r(-0.3, 0.3); self.on(f, x, y, 0.32, t, |k| chair(k, c));
+                    for (a, b, h) in [(0.1, 0.54, 0.46), (0.02, 0.12, 0.86)] { self.block(f, x - 0.22, x + 0.22, a, b, h); }
                 }
                 else if what > 0.85 && self.room(f, x, 0.44, 0.44, 0.6) && self.put(f, x, y, 0.44, 0.6) {
                     let n = 1 + rng.below(3); self.on(f, x, y, 0.22, rng.r(-0.15, 0.15), |k| for i in 0..n { pops(k, &mut rng, i as f32 * 0.28, false); });
@@ -1227,9 +1230,11 @@ impl Dress<'_> {
                     k.bx(ink, w, 0.4, 0.014, 0.0, 0.2, 0.01).bx(gloss(0x1f4f9c), w - 0.035, 0.365, 0.016, 0.0, 0.2, 0.012); write(k, ink, a, 0.0, 0.26, 0.022, 0.075);
                     write(k, ink, b, 0.0, 0.07, 0.022, 0.125);
                 });
-                break; }
+                break;
+            }
         }
     }
+    /// Everything in a box that hums: meters and air conditioners, and the washing that dries in their warm air.
     fn boxes(&mut self) {
         let mut left = 18; let n = self.t.fronts.len();
         for f in (0..n).map(|f| f * 1987 % n) {
@@ -1256,9 +1261,10 @@ impl Dress<'_> {
                 self.on(f, 0.0, 0.0, 0.0, 0.0, |k| {
                     for x in [a, c] { k.cyl(WOODP, 0.015, 0.015, v3(x, y - 0.06, 0.0), v3(x, y, 0.56), 3, false); } let (p, q) = (v3(a, y, 0.5), v3(c, y, 0.5)); washing(k, &mut rng, p, q, 0.04);
                 });
-                }
+            }
         }
     }
+    /// Rain from the roofs, and drinking water to the kitchens.
     fn pipes(&mut self) {
         // from the roof down to the ground, stepping back in under whatever leans out
         for c in 0..N * N { let l = self.look[c].clone(); let mut n = 0; while n < l.len() {
@@ -1302,7 +1308,8 @@ impl Dress<'_> {
                         let y = ground(x) + h; pipe(k, TIN, 0.014, &[v3(x, y, 0.03), v3(x, y + 0.02, 0.15), v3(x, y - 0.05, 0.17)]);
                         k.cyl(gloss(0x2f6fc8), 0.035, 0.035, v3(x, y + 0.05, 0.1), v3(x, y + 0.065, 0.1), 6, true).cyl(TIN, 0.008, 0.008, v3(x, y, 0.1), v3(x, y + 0.05, 0.1), 3, false);
                     }
-                }); }
+                });
+            }
         }
     }
     /// The big picture, on the few walls with room for it: half on this side of a joint, half on the other.
@@ -1325,7 +1332,8 @@ impl Dress<'_> {
         for f in 0..self.t.fronts.len() {
             let fr = &self.t.fronts[f]; if !fr.open { continue; } let mut rng = dice(f, 81); let (x0, x1, y0, y1, g0, g1) = (fr.x0, fr.x1, fr.y0, fr.y1, fr.g0, fr.g1);
             let (l, hi, lo, xm) = (x1 - x0, g0.max(g1), g0.min(g1), (x0 + x1) * 0.5); let st = self.at.stains;
-            if fr.street { let what = rng.f() * if self.thick(fr.at(xm, hi, 0.2)) { 0.75 } else { 1.0 };
+            if fr.street {
+                let what = rng.f() * if self.thick(fr.at(xm, hi, 0.2)) { 0.75 } else { 1.0 };
                 if what < 0.26 { // somebody's name
                     last = (last + 1 + rng.below(3)) % self.at.tags.len(); let r = self.at.tags[last]; let y = hi + rng.r(0.9, 1.5); let w = (l - 0.2).min(rng.r(1.7, 2.7));
                     for w in [w, 1.25] {
@@ -1343,13 +1351,15 @@ impl Dress<'_> {
                         }
                     }
                 } else if what < 0.58 { // and what is on this week
-                    let n = 1 + rng.below(4); let y = hi + rng.r(1.35, 1.6); let r = rng.below(6); for n in (1..=n).rev() {
-                        let w = n as f32 * 0.47; if let Some(x) = self.spot(f, &mut rng, w, y - 0.33, y + 0.33) { self.t.fronts[f].claim(x - w * 0.5, x + w * 0.5, y - 0.33, y + 0.33);
+                    let n = 1 + rng.below(4); let y = hi + rng.r(1.35, 1.6); let r = rng.below(6);
+                    for n in (1..=n).rev() {
+                        let w = n as f32 * 0.47; let Some(x) = self.spot(f, &mut rng, w, y - 0.33, y + 0.33) else { continue }; self.t.fronts[f].claim(x - w * 0.5, x + w * 0.5, y - 0.33, y + 0.33);
                         for i in 0..n {
                             let p = self.at.posters[(r + i / 2) % self.at.posters.len()];
                             self.paint(f, p, x + (i as f32 + 0.5) * 0.47 - w * 0.5, y + rng.r(-0.03, 0.03), 0.43, 0.645, 0xffffff, 0.96, rng.r(-0.05, 0.05));
                         }
-                        break; } }
+                        break;
+                    }
                 }
                 if self.t.fronts[f].doors.is_empty() && rng.chance(0.08) {
                     let h = rng.r(0.5, 0.95); let tilt = ((g1 - g0) / l).atan(); let (r, c, a) = if rng.chance(0.35) { (st[3], 0x46602a, 0.7) } else { (st[1], 0x3a2c20, rng.r(0.4, 0.65)) };
@@ -1376,6 +1386,7 @@ impl Dress<'_> {
 impl Dress<'_> {
     /// From the middle of a row of cells, a line to the walls on both sides, at a given height.
     fn wall_to_wall(&self, m: Vec3, d: Vec3) -> Option<(Vec3, Vec3)> { let step = |d: Vec3| self.across(m + d * -0.31, d, 3.4); Some((step(-d)?, step(d)?)) }
+    /// Bunting, bulbs, washing, umbrellas, and what got caught.
     fn strung(&mut self) {
         let mut rng = Rng(2024);
         // the square under a big top of lights, hung from a mast on the water tank
@@ -1419,7 +1430,7 @@ impl Dress<'_> {
                         sweet(self.k, gloss(hex).glow(0.09), r);
                         for x in [-0.45, 0.45] { self.k.cyl(gloss(0xfff6ea).glow(0.05), r * 0.95, r * 0.95, v3(x * r - 0.02, 0.0, 0.0), v3(x * r + 0.02, 0.0, 0.0), 8, false); } self.k.pop(old);
                     } else { umbrella(self.k, &mut rng, p, 0.6); }
-                    }
+                }
             }
         }
         // what always ends up hanging over a cable
@@ -1441,7 +1452,7 @@ impl Dress<'_> {
         }
     }
 
-    // ───────────────────────── underfoot ─────────────────────────
+    /// Underfoot: wrappers, puddles, manholes, gutters, weeds and a game that never ends.
     fn ground(&mut self) {
         let flat = |c: crate::town::Cell| matches!(c.kind, Kind::Open | Kind::Under); let mut lids = 0;
         for j in 0..=QUAY { for i in 0..N {
@@ -1470,7 +1481,8 @@ impl Dress<'_> {
                 let old = self.k.push(Mat4::from_translation(v3(p.x, y, p.y)) * Mat4::from_rotation_y(rng.r(0.0, TAU)) * Mat4::from_rotation_x(-PI * 0.5)); let m = mat(L_METAL, 0x5a5650, 0.55, 0.7);
                 let k = &mut *self.k;
                 for x in [-0.23, 0.23] { disc(k, m, v3(x, 0.27, 0.012), 0.12, 10); } disc(k, m.shade(0.55), v3(0.0, 0.0, 0.013), 0.34, 18); disc(k, m, v3(0.0, 0.0, 0.016), 0.3, 18);
-                for (x, y, r) in [(-0.11, 0.06, 0.035), (0.11, 0.06, 0.035), (0.0, -0.06, 0.05)] { disc(k, m.shade(0.4), v3(x, y, 0.019), r, 8); } self.k.pop(old); }
+                for (x, y, r) in [(-0.11, 0.06, 0.035), (0.11, 0.06, 0.035), (0.0, -0.06, 0.05)] { disc(k, m.shade(0.4), v3(x, y, 0.019), r, 8); } self.k.pop(old);
+            }
         } }
         // hopscotch, up to the bear's head
         let mut done: Vec<Vec2> = Vec::new();
@@ -1479,8 +1491,8 @@ impl Dress<'_> {
             if done.len() > 4 || self.t.cells[c].kind != Kind::Open || done.iter().any(|q| q.distance(p) < 24.0) { continue; }
             let like = |a: usize, b: usize| { let c = self.t.cells[b * N + a]; c.kind == Kind::Open && c.y == y };
             if i == 0 || j == 0 || i + 1 == N || (i <= PITCH[2] && (PITCH[1]..=PITCH[3]).contains(&j)) { continue; }
-            let up = if like(i, j - 1) && like(i, j + 1) { self.t.centre(i, j - 1) - self.t.centre(i, j + 1) } else if like(i - 1, j)
-                && like(i + 1, j) { self.t.centre(i - 1, j) - self.t.centre(i + 1, j) } else { continue }.normalize();
+            let (a, b) = if like(i, j - 1) && like(i, j + 1) { (0, 1) } else if like(i - 1, j) && like(i + 1, j) { (1, 0) } else { continue };
+            let up = (self.t.centre(i - a, j - b) - self.t.centre(i + a, j + b)).normalize();
             if ![-1.5, 0.0, 1.5].iter().all(|t| self.free(p + up * *t, 0.62, y + 0.05, y + 1.0)) { continue; } done.push(p);
             let old = self.k.push(Mat4::from_translation(v3(p.x, y + 0.014, p.y)) * Mat4::from_rotation_y((-up.x).atan2(-up.y)) * Mat4::from_rotation_x(-PI * 0.5)); let m = paint(0xfaf4e4);
             let k = &mut *self.k;
