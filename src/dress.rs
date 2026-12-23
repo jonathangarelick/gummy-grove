@@ -646,8 +646,8 @@ impl Dress<'_> {
 
 // ───────────────────────── the Escadaria Doce ─────────────────────────
 /// Its flights from the square up: first column, top row, bottom row, and how far from its foot the picture on it falls into place. All are three columns wide.
-const FLIGHTS: [(usize, usize, usize, f32); 4] = [(28, 20, 23, 9.0), (28, 16, 18, 1.6), (32, 11, 13, 6.0), (32, 6, 9, 6.0)];
-const DOCE: [[u8; 5]; 4] = [[6, 5, 5, 5, 6], [7, 5, 5, 5, 7], [7, 4, 4, 4, 7], [7, 4, 6, 4, 7]];
+const FLIGHTS: [(usize, usize, usize, f32); 4] = [(28, 20, 23, 9.0), (28, 16, 18, 2.2), (32, 11, 13, 6.0), (32, 6, 9, 6.0)];
+const DOCE: [[u8; 5]; 4] = [[14, 9, 9, 9, 14], [6, 9, 9, 9, 6], [15, 8, 8, 8, 15], [15, 8, 14, 8, 15]];
 /// A heart, a bear, a sweet and a flower, eight tiles by eight.
 const QUILT: [u64; 4] = [0x0066ffffff7e3c18, 0x00c3ffdbffe7ff7e, 0x81db7effff7edb81, 0x185a3cffff3c5a18];
 /// The colour of one tile: which flight, its column and row, and where it is seen from the foot of the flight.
@@ -666,11 +666,9 @@ fn picture(n: usize, c: i32, r: i32, u: f32, v: f32) -> u32 {
             if ((y.atan2(x) / PI * 9.0 + 0.5).floor() as i32).rem_euclid(2) == 0 { 0x3a9ad8 } else { 0x8fd8e4 }
         }
         1 => { // the name of the stairs, for whoever has just made it up the first flight
-            let on = |u: f32, v: f32| {
-                let (x, y) = (((u + 0.51) / 0.068).floor() as i32, ((v + 0.42) / 0.12).floor() as i32);
-                (0..15).contains(&x) && (0..5).contains(&y) && x % 4 < 3 && DOCE[(x / 4) as usize][(4 - y) as usize] >> (2 - x % 4) & 1 == 1
-            };
-            if on(u, v) { return 0xfff6ea; } if on(u - 0.03, v + 0.03) { return 0x7a1a70; } if u.abs() < 0.575 && (-0.52..0.27).contains(&v) { return 0xf0306e; }
+            let (x, y) = (((u + 0.57) / 0.06).floor() as i32, [-0.34, -0.15, -0.045, 0.035, 0.115, 0.2].iter().position(|&e| v < e).unwrap_or(0));
+            if y > 0 && (0..19).contains(&x) && x % 5 < 4 && DOCE[(x / 5) as usize][5 - y] >> (3 - x % 5) & 1 == 1 { return 0xfff6ea; }
+            if u.abs() < 0.64 && (-0.44..0.27).contains(&v) { return 0xe8286a; }
             if (((v + 0.14).atan2(u) / PI * 10.0 + 0.5).floor() as i32).rem_euclid(2) == 0 { 0xff96be } else { 0xffd0e0 }
         }
         2 => {
@@ -703,7 +701,7 @@ impl Dress<'_> {
                     for c in 0..16 {
                         let e = |f: f32, z: f32| a.lerp(b, (c as f32 + f) / 16.0) + out * z; let (p, q) = (e(0.035, 0.012), e(0.965, 0.012)); let m = (p + q) * 0.5; let far = eye.z - m.y;
                         let x = (i - i0) as i32 * 16 + c;
-                        let hex = if rng.chance(0.035) { rng.pick(&[0xfff6ea, 0x2f6fc8, 0xffd23f, 0x35b8a8]) } else { picture(n, x, r, (m.x - eye.x) / far, (y0 + 0.094 - eye.y) / far) };
+                        let hex = if rng.chance(0.035) && n != 1 { rng.pick(&[0xfff6ea, 0x2f6fc8, 0xffd23f, 0x35b8a8]) } else { picture(n, x, r, (m.x - eye.x) / far, (y0 + 0.094 - eye.y) / far) };
                         self.k.quad(GLAZE.tint(hex).shade(rng.r(0.84, 1.04)), up(p, y0 + 0.007), up(q, y0 + 0.007), up(q, y0 + 0.181), up(p, y0 + 0.181));
                     }
                     for c in 0..5 {
