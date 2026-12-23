@@ -48,6 +48,12 @@ static float vnoise(float2 p) {
     return mix(mix(hash21(i), hash21(i + float2(1, 0)), f.x), mix(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
 }
 static float fbm(float2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s / 0.9375; }
+// Heaped clouds: a few big shapes with rounder and rounder bulges on them.
+static float puff(float2 p) {
+    p += (float2(vnoise(p * 1.1 + 7.3), vnoise(p * 1.1 + 31.9)) - 0.5) * 0.35; float s = vnoise(p * 0.62 + 3.0) * 0.62 + vnoise(p * 1.45 + 11.0) * 0.30, a = 0.16;
+    p *= 3.1; for (int i = 0; i < 4; i++) { s += a * abs(vnoise(p) * 2.0 - 1.0); p = float2(p.x * 1.63 - p.y * 1.21, p.x * 1.21 + p.y * 1.63) + 9.7; a *= 0.52; }
+    return s;
+}
 static float3 clean(float3 c) { return select(c, float3(0.0), isnan(c) || isinf(c)); }
 static float luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 static float3 srgb2lin(float3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
@@ -83,24 +89,22 @@ static float3 sky(float3 d, constant Globals& G, bool disc) {
     float3 c = clearSky(d, G); if (d.y <= 0.0) return c;
     float3 sun = G.sunColor.rgb * G.sunDir.w; float sd = saturate(dot(d, G.sunDir.xyz)), night = G.sunColor.w, moon = saturate(night * 4.0 - 3.0);
     if (moon > 0.0) {   // stars: each sits somewhere in its own little square and has its own size and tint
-        float2 sp = d.xz / (d.y + 0.5) * 95.0, id = floor(sp); float h = hash21(id + 3.1), big = smoothstep(0.90, 1.0, h);
+        float2 sp = d.xz / (d.y + 0.5) * 95.0, id = floor(sp); float h = hash21(id + 3.1), big = smoothstep(0.93, 1.0, h);
         float2 off = float2(hash21(id + 17.7), hash21(id + 41.3)) * 0.6 + 0.2; float r = length(sp - id - off);
-        c += moon * step(0.90, h) * (0.15 + big * big * 2.2) * smoothstep(0.10 + 0.13 * big, 0.0, r) * mix(float3(1.0, 0.82, 0.62), float3(0.7, 0.85, 1.0), hash21(id + 9.2)) * saturate(d.y * 5.0) * 0.5;
+        c += moon * step(0.93, h) * (0.12 + big * big * 2.4) * smoothstep(0.10 + 0.12 * big, 0.0, r) * mix(float3(1.0, 0.9, 0.78), float3(0.78, 0.88, 1.0), hash21(id + 9.2)) * saturate(d.y * 5.0) * 0.5;
     }
-    float2 uv = d.xz / (d.y + 0.14) * 0.75 + G.camPos.w * float2(0.004, 0.0015);
-    float2 warp = float2(vnoise(uv * 1.1 + 7.3), vnoise(uv * 1.1 + 31.9)) - 0.5;
-    float n = fbm(uv * 1.5 + warp * 0.9), cut = 0.78 - G.skyTop.w * 0.5, thick = saturate((n - cut) * 3.2);
-    float cl = smoothstep(0.0, 0.32, thick) * smoothstep(0.02, 0.16, d.y);
+    float2 uv = d.xz / (d.y + 0.24) * 1.7 + G.camPos.w * float2(0.007, 0.003);
+    float n = puff(uv), cut = 0.86 - G.skyTop.w * 0.56, thick = saturate((n - cut) * 3.4);
+    float cl = smoothstep(0.0, 0.2, thick) * smoothstep(0.015, 0.12, d.y);
     if (cl > 0.0) {
-        float toSun = fbm((uv + G.sunDir.xz * 0.10) * 1.5 + warp * 0.9);                           // thinner toward the sun: this is the lit side
-        float lit = saturate(0.45 + (n - toSun) * 4.5) * exp(-thick * 0.9), rim = pow(sd, 10.0) * exp(-thick * 4.0);
-        float3 cc = G.shade.rgb * (1.12 - 0.42 * thick) + sun * (0.03 + 0.24 * lit + G.skyMid.w * 1.6 * rim);
-        c = mix(c, mix(horizon(d, G), cc, smoothstep(0.03, 0.3, d.y)), cl * 0.94);
+        float lit = saturate(0.5 + (n - puff(uv + G.sunDir.xz * 0.14)) * 3.4) * exp(-thick * 0.8), rim = pow(sd, 10.0) * exp(-thick * 4.0);   // thinner toward the sun: that is the lit side
+        float3 cc = G.shade.rgb * (1.15 - 0.5 * thick) + sun * (0.03 + 0.26 * lit + G.skyMid.w * 1.6 * rim);
+        c = mix(c, mix(horizon(d, G), cc, smoothstep(0.02, 0.22, d.y)), cl * 0.96);
     }
     if (disc) {
         c += sun * (1.0 - moon) * (24.0 * smoothstep(0.99955, 0.99985, sd) + 0.6 * pow(sd, 900.0)) * (1.0 - cl);
-        if (moon > 0.0 && sd > 0.9985) {   // the moon, with its seas
-            float3 t = normalize(cross(float3(0, 1, 0), G.sunDir.xyz)), b = cross(G.sunDir.xyz, t); float2 q = float2(dot(d, t), dot(d, b)) / 0.045;
+        if (moon > 0.0 && sd > 0.999) {   // the moon, with its seas
+            float3 t = normalize(cross(float3(0, 1, 0), G.sunDir.xyz)), b = cross(G.sunDir.xyz, t); float2 q = float2(dot(d, t), dot(d, b)) / 0.038;
             float r = length(q), seas = fbm(q * 2.2 + 4.0) * 0.7 + fbm(q * 6.0) * 0.3;
             c = mix(c, float3(1.0, 0.97, 0.88) * (0.75 + 0.55 * smoothstep(0.62, 0.38, seas)) * (1.0 - 0.25 * r * r), moon * smoothstep(1.0, 0.95, r) * (1.0 - cl * 0.85));
         }
@@ -158,15 +162,21 @@ static Spot spotOf(float3 p, float3 n, constant Globals& G) {
     float3 g = p + n * 0.9; o.big = (g - float3(-93.0, lean(g.z) - 8.0, -93.0)) / float3(2.0, 1.5, 2.0); o.big = clamp(o.big, float3(0.0), AIR_N - 1.0) + 0.5;
     o.out = saturate((max(abs(p.x), abs(p.z)) - 88.0) * 0.2); return o;
 }
-// Baked light on something at that place that faces n; the fourth number is how much of the sky it sees. Until the first bake is in, that is all there is to go by.
-static float4 airOn(texture3d<float> air, Spot s, float3 n, constant Globals& G) {
-    float4 c = float4(0.0), field = facing(G.open, n);
-    if (s.in < 1.0) c = airAt(air, s.big, n, 0.0) * (1.0 - s.in);
-    if (s.in > 0.0) c += airAt(air, s.small, n, 0.0) * s.in;
-    c = mix(c, field, s.out); return float4(mix(field.rgb * (0.2 + 0.8 * saturate(c.a / max(field.a, 0.25))), c.rgb, G.air.x), c.a);
+// The baked light counts probes inside walls for next to nothing: every texel is light times weight, and the weight.
+static float3 weighed(float4 c) { return c.rgb / max(c.a, 1e-4); }
+// How much of the sky something at that place sees that faces n, and the light that comes straight from the lamps (for places too far off to count those one by one).
+static float4 airFar(texture3d<float> air, Spot s, float3 n, float weight, constant Globals& G) {
+    float4 c = (s.in > 0.5 ? airAt(air, s.small, n, 6.0) : airAt(air, s.big, n, 6.0)) / max(weight, 1e-4); return mix(c, float4(0.0, 0.0, 0.0, facing(G.open, n).a), s.out);
 }
-// The part of the light that comes straight from the lamps, for places too far off to count lamps one by one.
-static float3 lampAir(texture3d<float> air, Spot s, float3 n) { return s.in > 0.5 ? airAt(air, s.small, n, 6.0).rgb : airAt(air, s.big, n, 6.0).rgb * (1.0 - s.out); }
+// Baked light on something at that place that faces n; the fourth number is the weight `airFar` asks for. Until the first bake is in there is only the sky to go by.
+static float4 airOn(texture3d<float> air, Spot s, float3 n, constant Globals& G) {
+    float4 a = s.in < 1.0 ? airAt(air, s.big, n, 0.0) : float4(0.0), b = s.in > 0.0 ? airAt(air, s.small, n, 0.0) : float4(0.0); float3 field = facing(G.open, n).rgb;
+    float w = s.in > 0.5 ? b.a : a.a; float3 c = mix(mix(weighed(a), weighed(b), s.in), field, s.out);
+    if (G.air.x < 1.0) c = mix(field * (0.2 + 0.8 * saturate(airFar(air, s, n, w, G).a)), c, G.air.x);
+    return float4(c, w);
+}
+// What a mirror shows that looks in direction r: the given sky as far as it can be seen that way, and everything else as a blur. `light` is the baked light from there.
+static float3 mirrored(float3 sky, float3 r, float3 light, float sees, constant Globals& G) { float4 field = facing(G.open, r); float s = sees / max(field.a, 0.12); return sky * smoothstep(0.15, 0.85, s) + max(light - field.rgb * saturate(s), 0.0); }
 // How much of a lamp gets as far as l in direction d: its map holds the mean distance the light travels, and the mean of its square.
 static float lampSees(texture2d<float> sheet, float map, float3 d, float l) {
     d /= abs(d.x) + abs(d.y) + abs(d.z); float2 q = d.y >= 0.0 ? d.xz : (1.0 - abs(d.zx)) * float2(d.x >= 0.0 ? 1.0 : -1.0, d.z >= 0.0 ? 1.0 : -1.0);
@@ -203,7 +213,7 @@ vertex GOut g_vs(uint vid [[vertex_id]], uint iid [[instance_id]], const device 
     float4 c = unpack_unorm4x8_to_float(v.color);
     o.color = float4(srgb2lin(c.rgb) * I.tint.rgb, c.a);
     o.mat = unpack_unorm4x8_to_float(v.mat);
-    o.emis = float2(o.mat.w * 6.0 + I.misc.x, (1.0 - c.a) * G.sunColor.w);
+    o.emis = float2(o.mat.w * 6.0 + I.misc.x, (1.0 - c.a) * pow(max(G.sunColor.w, 0.0), 0.6) * 0.26);
     return o;
 }
 struct GFrag { float4 albedo [[color(0)]]; float4 normal [[color(1)]]; float4 emissive [[color(2)]]; };
@@ -281,7 +291,7 @@ kernel void rt_gen(uint2 gid [[thread_position_in_grid]], constant Globals& G [[
     rays[idx] = sr; rays[idx + cnt] = ar;
 }
 // Turn hit distances into shadow + ambient occlusion and fold them into the history.
-kernel void rt_resolve(uint2 gid [[thread_position_in_grid]], constant Globals& G [[buffer(0)]], const device float* hits [[buffer(1)]], depth2d<float, access::read> gD [[texture(0)]], texture2d<float> hist [[texture(1)]], texture2d<float, access::write> outT [[texture(2)]]) {
+kernel void rt_resolve(uint2 gid [[thread_position_in_grid]], constant Globals& G [[buffer(0)]], const device float* hits [[buffer(1)]], depth2d<float, access::read> gD [[texture(0)]], texture2d<float> hist [[texture(1)]], texture2d<float, access::write> outT [[texture(2)]], texture2d<float, access::read> gN [[texture(3)]]) {
     uint w = uint(G.res.x) / uint(G.misc.y), h = uint(G.res.y) / uint(G.misc.y);
     if (gid.x >= w || gid.y >= h) return;
     uint idx = gid.y * w + gid.x, cnt = w * h;
@@ -291,7 +301,7 @@ kernel void rt_resolve(uint2 gid [[thread_position_in_grid]], constant Globals& 
     float2 uv = (float2(fp) + 0.5) * G.res.zw;
     float3 wp = worldPos(uv, d, G); float dist = length(wp - G.camPos.xyz);
     float hs = hits[idx], ha = hits[idx + cnt];
-    float shadow = hs >= 0.0 ? 0.0 : 1.0;
+    float shadow = hs >= 0.0 || dot(gN.read(fp).xyz, G.sunDir.xyz) <= 0.0 ? 0.0 : 1.0;   // what faces away from the sun is dark too, or its edges would glow
     float ao = ha >= 0.0 ? saturate(ha / AO_REACH) * 0.8 : 1.0;
     float2 puv = d > 0.9 ? uv : prevUv(uv, wp, G);
     float n = 1.0; float2 acc = float2(shadow, ao);
@@ -364,14 +374,13 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
     float3 col = shade(N, V, Ls, diff, f0, rough) * sun * shadow * tint;
     // light from all round: sky, whatever the sun and the lamps have bounced off, and far away the lamps themselves
     Spot at = spotOf(vm ? cam : wp, vm ? N * 0.2 : N, G); float near = lampsNear(dist, G);
-    float3 irr = airOn(air, at, N, G).rgb; if (near < G.air.x && G.counts.x > G.counts.z) irr += lampAir(air, at, N) * (G.air.x - near);
+    float4 lit = airOn(air, at, N, G); float3 irr = lit.rgb; if (near < G.air.x && G.counts.x > G.counts.z) irr += airFar(air, at, N, lit.a, G).rgb * (G.air.x - near);
     col += diff * irr * ao;
     // what a surface mirrors: sharp sky only where the sky can be seen from here
     float3 env = irr;
     if (rough < 0.72) {
-        float3 R = reflect(rd, N); float4 r = airOn(air, at, R, G);
-        float3 sharp = mix(sky(R, G, false), softSky(R, G), saturate(rough * 2.5 - 0.5)) * smoothstep(0.08, 0.85, r.a) + max(r.rgb - facing(G.open, R).rgb * r.a, 0.0);
-        env = mix(sharp, r.rgb, saturate(rough * 2.0 - 0.44));
+        float3 R = reflect(rd, N); float4 r = airOn(air, at, R, G), far = airFar(air, at, R, r.a, G); r.rgb += far.rgb * (G.air.x - near);
+        env = mix(mirrored(mix(sky(R, G, false), softSky(R, G), saturate(rough * 2.5 - 0.5)), R, r.rgb, far.a, G), r.rgb, saturate(rough * 2.0 - 0.44));
     }
     float3 Fe = f0 + (max(float3(1.0 - rough), f0) - f0) * pow(1.0 - saturate(dot(N, V)), 5.0);
     col += env * Fe * ao;
@@ -414,7 +423,7 @@ fragment float4 water_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]]
     float3 sun = G.sunColor.rgb * G.sunDir.w, light = G.open[2].rgb + sun * 0.3 * saturate(G.sunDir.y);
     if (below) { float3 deep = G.water.rgb * light; return float4(mix(deep * 2.0 + sky(float3(rd.x, abs(rd.y), rd.z), G, true) * 0.5, deep, fres), 0.85); }
     float way = sd - t, depth = way * abs(rd.y);                           // how much water the eye looks through, and how deep it is there
-    float3 body = mix(G.water.rgb, G.water.rgb * float3(1.5, 1.9, 1.7) + float3(0.01, 0.05, 0.05), exp(-depth * 0.7)) * light;
+    float3 body = G.water.rgb * mix(float3(0.55, 0.62, 0.72) * (0.75 + 0.5 * vnoise(q * 0.035 + 5.0)), float3(1.6, 2.0, 1.8), exp(-depth * 0.55)) * light;
     float3 R = reflect(rd, n); R.y = abs(R.y); float3 col = mix(body, sky(R, G, false), fres); float alpha = saturate(fres + 1.0 - exp(-way * 0.34));
     // the sun (or moon) breaks up into sparks on facets that happen to tilt the right way
     float3 H = normalize(G.sunDir.xyz - rd); float2 tilt = H.xz / max(H.y, 0.05) + slope * 0.6; float lobe = exp(-dot(tilt, tilt) * 26.0);
@@ -499,7 +508,7 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     float3 scat = mix(float3(1.0), base, 0.55) * sun * lit * (0.15 + 0.12 * wrap + 0.9 * fwd) * strength;
     // light from all round, and what comes through from the far side: in the shade that is what makes them glow
     Spot at = spotOf(wp, N * 0.35, G); float near = lampsNear(o.lin, G); float4 front = airOn(air, at, N, G); float3 back = airOn(air, at, -N, G).rgb, irr = front.rgb;
-    if (near < G.air.x && G.counts.x > G.counts.z) irr += lampAir(air, at, N) * (G.air.x - near);
+    if (near < G.air.x && G.counts.x > G.counts.z) irr += airFar(air, at, N, front.a, G).rgb * (G.air.x - near);
     float3 through = (irr + back) * 0.5;
     float3 deep = mix(base, base * base, saturate(ti * dens * 0.45));     // thick jelly runs deeper in colour
     float occ = saturate(0.4 + 0.6 * gmap(p + nl * 0.1, U) / 0.1);        // creases: neck, armpits, between the feet
@@ -526,7 +535,7 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     float3 body = (scat + (deep * mix(irr, through, 0.4) * 0.8 + base * local) * strength * occ + base * through * (0.16 + 0.22 * exp(-ti * dens * 1.5))) * cloud + behind * Tv + base * (irr * 0.4 + sun * 0.05) * edge;
     // the skin: a soft waxy sheen with a small wet glint on top, not a mirror
     float3 R = reflect(rdw, N);
-    float4 r = airOn(air, at, R, G); float3 refl = softSky(R, G) * smoothstep(0.08, 0.85, r.a) * 0.7 + max(r.rgb - facing(G.open, R).rgb * r.a, 0.0);
+    float4 r = airOn(air, at, R, G); float3 refl = mirrored(softSky(R, G) * 0.7, R, r.rgb, airFar(air, at, R, r.a, G).a, G);
     float fres = 0.03 + 0.6 * pow(1.0 - NoV, 5.0);
     float3 H = normalize(V + L); float NoH = saturate(dot(N, H));
     spec += sun * (D_GGX(NoH, 0.1) * 0.016 + D_GGX(NoH, 0.3) * 0.03) * saturate(NoL);
@@ -608,7 +617,7 @@ fragment float4 final_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]]
     c = max(mix(float3(l), c, G.post.x), 0.0) * mix(G.cool.rgb, G.warm.rgb, smoothstep(0.0, 0.5, l));
     c *= 1.0 - (G.post2.x + wob * 0.3) * smoothstep(0.12, 0.62, r2);
     c = mix(c, float3(0.95, 0.04, 0.12) * (0.3 + l), saturate(G.post.z) * 0.8 * smoothstep(0.1, 0.55, r2));
-    c = pow(saturate(c), float3(1.0 / 2.2)); c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
+    c = pow(saturate(c), float3(1.0 / 2.2)); c = mix(c, c * c * (3.0 - 2.0 * c), 0.32);
     c += (hash21(in.pos.xy + fract(tm) * 91.7) - 0.5) * (1.6 / 255.0);   // dither after encoding, so it never shows as grain in the dark
     return float4(saturate(c), 1.0);
 }

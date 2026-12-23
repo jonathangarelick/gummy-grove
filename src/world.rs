@@ -54,22 +54,22 @@ pub fn palette(name: &str) -> Palette {
     match name {
         "sunset" => Palette {
             top: lin(0x3b5698), mid: lin(0xffa968), far: lin(0xb99ac0), bot: lin(0x7d6a68), shade: lin(0x8f7f9e), clouds: 0.5, haze: 0.0028,
-            sun_color: v(1.0, 0.56, 0.27), sun_i: 6.2, sun_dir: d(-62.0, 30.0, 48.0), sun_size: 0.03, glow: 0.5,
-            exposure: 1.15, night: 0.45, bloom: 0.5, water: lin(0x2f5058), uw: lin(0x3a4a4a), cool: v(0.93, 0.97, 1.12), warm: v(1.05, 1.0, 0.93), sat: 1.0,
+            sun_color: v(1.0, 0.58, 0.28), sun_i: 7.6, sun_dir: d(-62.0, 30.0, 48.0), sun_size: 0.03, glow: 0.5,
+            exposure: 1.25, night: 0.45, bloom: 0.5, water: lin(0x2f5058), uw: lin(0x3a4a4a), cool: v(0.93, 0.97, 1.12), warm: v(1.05, 1.0, 0.93), sat: 1.0,
         },
         "overcast" => Palette {
-            top: lin(0x8a98a8), mid: lin(0xc9cfd2), far: lin(0xb4bcc4), bot: lin(0x8a8f92), shade: lin(0x909ca8), clouds: 0.95, haze: 0.0062,
+            top: lin(0x8a98a8), mid: lin(0xc9cfd2), far: lin(0xb4bcc4), bot: lin(0x8a8f92), shade: lin(0x909ca8), clouds: 0.95, haze: 0.0042,
             sun_color: v(1.0, 0.96, 0.88), sun_i: 1.9, sun_dir: d(-30.0, 80.0, 40.0), sun_size: 0.14, glow: 0.2,
             exposure: 1.1, night: 0.3, bloom: 0.35, water: lin(0x35545a), uw: lin(0x2c4444), cool: v(0.97, 1.0, 1.05), warm: v(1.03, 1.0, 0.95), sat: 1.06,
         },
         "night" => Palette {
-            top: lin(0x0c1734), mid: lin(0x3a4f80), far: lin(0x26365f), bot: lin(0x141a2c), shade: lin(0x1d2947), clouds: 0.35, haze: 0.0035,
-            sun_color: v(0.6, 0.74, 1.0), sun_i: 0.6, sun_dir: d(-42.0, 52.0, -68.0), sun_size: 0.03, glow: 0.5,
+            top: lin(0x101f48), mid: lin(0x44598c), far: lin(0x2c3e6c), bot: lin(0x181f34), shade: lin(0x232f50), clouds: 0.35, haze: 0.0035,
+            sun_color: v(0.6, 0.74, 1.0), sun_i: 0.85, sun_dir: d(-42.0, 52.0, -68.0), sun_size: 0.03, glow: 0.5,
             exposure: 2.2, night: 1.0, bloom: 0.8, water: lin(0x0e2a38), uw: lin(0x061418), cool: v(0.9, 0.98, 1.14), warm: v(1.04, 1.0, 0.94), sat: 1.0,
         },
         _ => Palette {
-            top: lin(0x2f74cf), mid: lin(0xcfe0ec), far: lin(0xa9cbe8), bot: lin(0x8f9aa0), shade: lin(0x9db4cc), clouds: 0.42, haze: 0.0022,
-            sun_color: v(1.0, 0.93, 0.8), sun_i: 5.4, sun_dir: d(40.0, 70.0, 28.0), sun_size: 0.02, glow: 0.35,
+            top: lin(0x2f74cf), mid: lin(0xcfe0ec), far: lin(0xa9cbe8), bot: lin(0x8f9aa0), shade: lin(0x9db4cc), clouds: 0.42, haze: 0.0017,
+            sun_color: v(1.0, 0.9, 0.72), sun_i: 6.6, sun_dir: d(42.0, 56.0, 38.0), sun_size: 0.02, glow: 0.35,
             exposure: 1.0, night: 0.0, bloom: 0.28, water: lin(0x1f6a70), uw: lin(0x1c5a5e), cool: v(0.96, 1.0, 1.06), warm: v(1.02, 1.0, 0.97), sat: 1.0,
         },
     }
@@ -169,7 +169,7 @@ impl Lamp {
     pub const WARM: Vec3 = Vec3::new(6.5, 4.42, 2.34);
     pub fn new(pos: Vec3) -> Lamp { Lamp { pos, color: Lamp::WARM, day: false } }
     /// Position, reach and colour as the renderer wants them, or nothing if it is off.
-    pub fn light(&self, night: f32) -> Option<[Vec4; 2]> { let on = if self.day { night.max(0.7) } else if night > 0.25 { night } else { return None }; Some([self.pos.extend(if self.day { 9.0 } else { 13.0 }), (self.color * on * 3.0).extend(0.0)]) }
+    pub fn light(&self, night: f32) -> Option<[Vec4; 2]> { let on = if self.day { 0.7 - 0.35 * night } else if night > 0.25 { night } else { return None }; Some([self.pos.extend(if self.day { 9.0 } else { 13.0 }), (self.color * on * if self.day { 12.0 } else { 3.0 }).extend(0.0)]) }
 }
 #[derive(Clone, Copy)]
 pub struct Statue { pub pos: Vec3, pub scale: f32, pub yaw: f32, pub color: u32, pub pose: u8, pub crown: bool }

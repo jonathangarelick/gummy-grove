@@ -248,7 +248,7 @@ impl Renderer {
             queue, device,
         };
         // until the first bake is in, every place is taken to see most of the sky
-        r.put_air(&vec![[0, 0, 0, probe::half(0.6)]; probe::N[0] * probe::N[1] * probe::DEPTH]); r
+        let half = probe::N[0] * probe::N[1] * probe::DEPTH / 2; r.put_air(&[vec![[0, 0, 0, probe::half(1.0)]; half], vec![[0, 0, 0, probe::half(0.4)]; half]].concat()); r
     }
     fn put_air(&self, px: &[[u16; 4]]) {
         let [w, h, _] = probe::N.map(|n| n as u64);
@@ -409,7 +409,7 @@ impl Renderer {
             self.isect.encode_intersection_to_command_buffer(cb, MPSIntersectionType::Any, &t.rays, 0, &t.hits, 0, t.rw * t.rh * 2, accel);
             let enc = cb.new_compute_command_encoder();
             enc.set_compute_pipeline_state(&self.c_resolve); enc.set_buffer(0, Some(&self.arena), g_off); enc.set_buffer(1, Some(&t.hits), 0);
-            enc.set_texture(0, Some(&t.depth)); enc.set_texture(1, Some(acc_hist)); enc.set_texture(2, Some(acc_out)); enc.dispatch_thread_groups(groups, per);
+            enc.set_texture(0, Some(&t.depth)); enc.set_texture(1, Some(acc_hist)); enc.set_texture(2, Some(acc_out)); enc.set_texture(3, Some(&t.g_n)); enc.dispatch_thread_groups(groups, per);
             enc.set_compute_pipeline_state(&self.c_blur); enc.set_buffer(1, Some(&self.arena), g_off); enc.set_texture(2, Some(&t.g_n));
             for (step, src, dst) in [(1.0f32, acc_out, &t.rt_tmp), (2.0, &t.rt_tmp, &t.rt_filt)] {
                 let pr = [step, 0.0, 0.0, 0.0];
@@ -463,7 +463,7 @@ impl Renderer {
         for i in 0..t.bloom.len() {
             let src: &TextureRef = if i == 0 { taa_out } else { &t.bloom[i - 1].1 };
             let enc = cb.new_render_command_encoder(pass(&[(&t.bloom[i].0, Some([0.0; 4]))], None));
-            let pr = [if i == 0 { 1.0f32 } else { 0.0 }, 1.1, 0.0, 0.0];
+            let pr = [if i == 0 { 1.0f32 } else { 0.0 }, 1.25 / (p.exposure * self.eye), 0.0, 0.0];
             enc.set_render_pipeline_state(&self.p_down); enc.set_fragment_bytes(0, 16, pr.as_ptr() as *const _); enc.set_fragment_texture(0, Some(src));
             enc.draw_primitives(tri, 0, 3); enc.end_encoding();
             unsafe { let _: () = msg_send![self.blurs[i], encodeToCommandBuffer: cb sourceTexture: &*t.bloom[i].0 destinationTexture: &*t.bloom[i].1]; }

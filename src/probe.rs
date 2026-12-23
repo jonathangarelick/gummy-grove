@@ -33,6 +33,8 @@ const BIG: usize = PLANE * N[2];
 const SMALL: usize = ROOM[0] * ROOM[1] * ROOM[2];
 /// Light from six sides. The fourth number is how much of the sky can be seen that way.
 pub type Cube = [Vec4; 6];
+/// What a probe inside a wall counts for next to one in the open. Its light is only a guess, for places that have no better one.
+const GUESS: f32 = 0.02;
 const DARK: Cube = [Vec4::ZERO; 6];
 
 /// How high the grid's own ground lies at `z`. The shaders have the same line.
@@ -243,14 +245,14 @@ impl SunMap {
 // ───────────────────────── reading and mending the grids ─────────────────────────
 /// Light arriving from all sides at a surface that faces `n`.
 fn facing(c: &Cube, n: Vec3) -> Vec4 { let w = n * n; c[(n.x < 0.0) as usize] * w.x + c[2 + (n.y < 0.0) as usize] * w.y + c[4 + (n.z < 0.0) as usize] * w.z }
-/// Mix the eight probes round `q`, which counts in probes from the grid's first corner.
-fn between(g: &[Cube], dim: [usize; 3], q: Vec3, n: Vec3) -> Vec4 {
+/// Mix the eight probes round `q`, which counts in probes from the grid's first corner. The fourth number of each is its weight.
+fn between(g: &[Cube], dim: [usize; 3], q: Vec3, n: Vec3) -> Vec3 {
     let q = q.clamp(Vec3::ZERO, Vec3::new(dim[0] as f32 - 1.001, dim[1] as f32 - 1.001, dim[2] as f32 - 1.001)); let (b, f) = (q.floor(), q.fract()); let at = (b.z as usize * dim[1] + b.y as usize) * dim[0] + b.x as usize; let mut s = Vec4::ZERO;
-    for k in 0..8 { let w = (if k & 1 == 1 { f.x } else { 1.0 - f.x }) * (if k & 2 == 2 { f.y } else { 1.0 - f.y }) * (if k & 4 == 4 { f.z } else { 1.0 - f.z }); if w > 0.01 { s += facing(&g[at + (k & 1) + (k >> 1 & 1) * dim[0] + (k >> 2) * dim[0] * dim[1]], n) * w; } }
-    s
+    for k in 0..8 { let w = (if k & 1 == 1 { f.x } else { 1.0 - f.x }) * (if k & 2 == 2 { f.y } else { 1.0 - f.y }) * (if k & 4 == 4 { f.z } else { 1.0 - f.z }); if w > 0.002 { s += facing(&g[at + (k & 1) + (k >> 1 & 1) * dim[0] + (k >> 2) * dim[0] * dim[1]], n) * w; } }
+    s.xyz() / s.w.max(1e-6)
 }
 /// Light on a surface at `p` that faces `n`, read a little way off it, in a room or out of doors (255).
-fn on(g: &[Cube], rooms: &[Room], room: u8, p: Vec3, n: Vec3) -> Vec4 {
+fn on(g: &[Cube], rooms: &[Room], room: u8, p: Vec3, n: Vec3) -> Vec3 {
     match rooms.get(room as usize) {
         Some(r) => { let at = BIG + room as usize * SMALL; between(&g[at..at + SMALL], ROOM, (r.spot(p + n * 0.3) - 0.1) / 0.8 * Vec3::new(ROOM[0] as f32 - 1.0, ROOM[1] as f32 - 1.0, ROOM[2] as f32 - 1.0), n) }
         None => { let p = p + n * 0.9; between(&g[..BIG], N, (p - Vec3::Y * lean(p.z) - LOW) / GAP, n) }
@@ -269,10 +271,13 @@ fn holes(open: &[bool]) -> Vec<(u32, [u32; 6])> {
     }
     list
 }
-/// Give those probes the light of their neighbours: each side takes it from where the open air lies.
+/// Give those probes the light of their neighbours: walls take it from in front of them, floors and ceilings from the air beside them.
 fn mend(g: &mut [Cube], holes: &[(u32, [u32; 6])]) {
     for (c, near) in holes {
-        g[*c as usize] = std::array::from_fn(|f| { if near[f] != SKY { return g[near[f] as usize][f]; } let (mut s, mut n) = (Vec4::ZERO, 0.0); for k in 0..6 { if near[k] != SKY { let w = if k == (f ^ 1) { 0.25 } else { 1.0 }; s += g[near[k] as usize][f] * w; n += w; } } s / n });
+        g[*c as usize] = std::array::from_fn(|f| {
+            let level = f == 2 || f == 3; if near[f] != SKY && !(level && [0, 1, 4, 5].iter().any(|&k| near[k] != SKY)) { return g[near[f] as usize][f]; }
+            let (mut s, mut n) = (Vec4::ZERO, 0.0); for k in 0..6 { if near[k] != SKY { let w = if level && (k == 2 || k == 3) || k == (f ^ 1) { 0.1 } else { 1.0 }; s += g[near[k] as usize][f] * w; n += w; } } s / n
+        });
     }
 }
 
@@ -344,20 +349,23 @@ pub fn bake(s: &Scene, l: &Light, stop: &(dyn Fn() -> bool + Sync)) -> Option<Ba
     let holes = holes(&open); mend(&mut main, &holes); mend(&mut lamp, &holes);
     // pass it on: what the rays ran into throws back the light that was found there, twice over
     for _ in 0..2 {
-        let all: Vec<Cube> = main.iter().zip(&lamp).map(|(a, b)| std::array::from_fn(|f| a[f] + b[f])).collect();
+        let all: Vec<Cube> = (0..main.len()).map(|c| { let w = if open[c] { 1.0 } else { GUESS }; std::array::from_fn(|f| ((main[c][f] + lamp[c][f]).xyz() * w).extend(w)) }).collect();
         let more: Vec<Cube> = spread(live.len(), 512, |r| r.map(|n| {
             let ((i, p), k) = (live[n], &looks[n]); let (fan, mut c) = (fan(i), k.main); if stop() { return c; }
             for (d, &(h, t)) in fan.d.iter().zip(&k.hits) { if h == SKY { continue; } let tri = &s.tris[h as usize]; let m = if d.dot(tri.n) > 0.0 { -tri.n } else { tri.n };
-                let e = (on(&all, &s.rooms, tri.room, p + *d * t, m).xyz() * tri.colour).extend(0.0); for f in 0..6 { let w = d.dot(SIDES[f]); if w > 0.0 { c[f] += e * (w * fan.norm[f]); } } }
+                let e = (on(&all, &s.rooms, tri.room, p + *d * t, m) * tri.colour).extend(0.0); for f in 0..6 { let w = d.dot(SIDES[f]); if w > 0.0 { c[f] += e * (w * fan.norm[f]); } } }
             c
         }).collect());
         if stop() { return None; }
         for ((i, _), c) in live.iter().zip(&more) { if open[*i as usize] { main[*i as usize] = *c; } } mend(&mut main, &holes);
     }
-    // lay it out the way the texture wants it
+    // lay it out the way the texture wants it: light and weight, then lamps and sky, all times the weight so that the sampler can mix them
     let px = spread(DEPTH, 8, |r| r.flat_map(|z| {
-        let (side, z) = (z / BLOCK, z % BLOCK); let g = if side < 6 { &main } else { &lamp }; let f = side % 6;
-        (0..PLANE).map(move |c| { let (x, y) = (c % N[0], c / N[0]); let v = if z < N[2] { g[z * PLANE + c][f] } else if x < s.rooms.len() * ROOM[0] && y < ROOM[1] { g[BIG + x / ROOM[0] * SMALL + ((z - N[2]) * ROOM[1] + y) * ROOM[0] + x % ROOM[0]][f] } else { Vec4::ZERO }; v.to_array().map(half) })
+        let (side, z) = (z / BLOCK, z % BLOCK); let (main, lamp, open) = (&main, &lamp, &open); let f = side % 6;
+        (0..PLANE).map(move |c| {
+            let (x, y) = (c % N[0], c / N[0]); let at = if z < N[2] { z * PLANE + c } else if x < s.rooms.len() * ROOM[0] && y < ROOM[1] { BIG + x / ROOM[0] * SMALL + ((z - N[2]) * ROOM[1] + y) * ROOM[0] + x % ROOM[0] } else { return [0; 4] };
+            let (m, w) = (main[at][f], if open[at] { 1.0 } else { GUESS }); (if side < 6 { m.xyz().extend(1.0) } else { lamp[at][f].xyz().extend(m.w) } * w).to_array().map(half)
+        })
     }).collect());
     let glare = main.iter().zip(&lamp).map(|(a, b)| bright(a) + bright(b)).collect();
     Some(Baked { pal: *pal, px, sheet: sheet(s, &l.lamps), glare, rooms: s.rooms.clone() })
