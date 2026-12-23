@@ -141,7 +141,10 @@ fn warp(p: Vec2) -> Vec2 {
     p + v2((p.y * 0.112 + 0.7).sin() * 1.7 + (p.x * 0.07 + p.y * 0.05).sin(), (p.x * 0.106 - 0.4).sin() * 1.7 + (p.y * 0.08 - p.x * 0.06 + 2.0).sin()) * k
 }
 /// The hills round the town: where each one stands, how far its foot reaches, and how much it adds to the land there. The great bear stands on the first.
-pub const HILLS: [[f32; 4]; 8] = [[4.0, -290.0, 215.0, 112.0], [-325.0, -75.0, 205.0, 52.0], [-160.0, -295.0, 170.0, 60.0], [215.0, -255.0, 165.0, 72.0], [285.0, 45.0, 190.0, 96.0], [280.0, 215.0, 120.0, 60.0], [-296.0, 195.0, 105.0, 24.0], [-150.0, 305.0, 88.0, 20.0]];
+pub const HILLS: [[f32; 4]; 8] = [
+    [4.0, -290.0, 215.0, 112.0], [-325.0, -75.0, 205.0, 52.0], [-160.0, -295.0, 170.0, 60.0], [215.0, -255.0, 165.0, 72.0],
+    [285.0, 45.0, 190.0, 96.0], [280.0, 215.0, 120.0, 60.0], [-296.0, 195.0, 105.0, 24.0], [-150.0, 305.0, 88.0, 20.0],
+];
 /// How far inland a point lies; out in the bay that is less than nothing.
 pub fn inland(x: f32, z: f32) -> f32 {
     let from = |a: f32, b: f32| (x - a).hypot(z - b); let head = |a: f32, z0: f32, z1: f32, r: f32| r - from(a, z.clamp(z0, z1));
