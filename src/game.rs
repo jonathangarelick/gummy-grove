@@ -1351,10 +1351,10 @@ impl Game {
     /// Debug: a row of bears in every colour, for judging the jelly shading up close.
     pub fn debug_lineup(&mut self, at: Vec3) {
         self.props.clear();
-        let kinds = [Kind::Grunt, Kind::Rifle, Kind::Shield, Kind::Rpg, Kind::Sniper, Kind::Knife, Kind::Grunt];
+        let kinds = [Kind::Grunt, Kind::Rifle, Kind::Shield, Kind::Rpg, Kind::Sniper, Kind::Knife, Kind::Sarge, Kind::Boss];
         for (i, k) in kinds.iter().enumerate() {
             let mut b = Bear::new(*k, self.next_id); self.next_id += 1;
-            b.color = CANDY[i]; b.pos = at + v3((i as f32 - 3.0) * 1.9, 0.0, 0.0); b.yaw = 0.0;
+            b.pos = at - Vec3::Z * 5.5; b.yaw = 0.0; if *k != Kind::Boss { b.color = CANDY[i]; b.pos = at + v3((i as f32 - 3.0) * 1.9, 0.0, 0.0); } // the King behind them all
             self.props.push(b);
         }
     }

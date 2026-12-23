@@ -138,9 +138,9 @@ impl App {
         let (want, quit, hot) = (core.game.want_capture, core.game.quit, core.game.ui.hot);
         if core.game.scale_changed { core.game.scale_changed = false; let (w, h) = core.r.size(); core.r.resize(w, h, auto_scale(core.game.profile.scale, w, h)); core.cut_prev = true; }
         let gpu = core.r.gpu_ms;
-        // on "Auto" the picture gives way before the frame rate does: a second of frames that were all too slow costs a tenth of the pixels
-        self.late = if core.game.profile.scale <= 0.0 && gpu > 15.5 { self.late + 1 } else { 0 };
-        if self.late >= 60 && core.r.scale > 0.5 { self.late = 0; let ((w, h), s) = (core.r.size(), (core.r.scale * 0.95).max(0.5)); core.r.resize(w, h, s); core.cut_prev = true; }
+        // on "Auto" the picture gives way before the frame rate does: a second of frames that came too late, with the GPU to blame, costs a tenth of the pixels
+        self.late = if self.captured && core.game.profile.scale <= 0.0 && dt > 0.0175 && gpu > 12.0 { self.late + 1 } else { self.late.saturating_sub(1) };
+        if self.late >= 60 && core.r.scale > 0.5 { self.late = 0; let ((w, h), s) = (core.r.size(), (core.r.scale * 0.95).max(0.5)); core.r.resize(w, h, s); }
         let (iw, ih) = core.r.internal_size();
         if want != self.captured { self.capture(want); }
         if hot != self.pointer { self.pointer = hot; if let Some(w) = &self.window { w.set_cursor(if hot { CursorIcon::Pointer } else { CursorIcon::Default }); } }

@@ -76,7 +76,7 @@ fn pipeline(device: &Device, lib: &Library, vs: &str, fs: &str, colors: &[(MTLPi
         a.set_rgb_blend_operation(MTLBlendOperation::Add); a.set_alpha_blend_operation(MTLBlendOperation::Add);
         use MTLBlendFactor::*;
         let (sr, dr, sa, da) = match b {
-            Blend::Alpha => (SourceAlpha, OneMinusSourceAlpha, One, OneMinusSourceAlpha),
+            Blend::Alpha => (SourceAlpha, OneMinusSourceAlpha, Zero, One),                // keep the distance in alpha
             Blend::Premul => (One, OneMinusSourceAlpha, One, OneMinusSourceAlpha),
             Blend::DecalAlbedo => (One, OneMinusSourceAlpha, Zero, One),          // keep metallic in alpha
             Blend::RoughUp => (Zero, One, One, OneMinusSourceAlpha),              // paint: leave the normal, roughen
@@ -449,7 +449,7 @@ impl Renderer {
             let enc = cb.new_render_command_encoder(pass(&[(&t.hdr, None), (&t.lin, None)], Some((&t.depth, None, true))));
             enc.set_render_pipeline_state(&self.p_gum); enc.set_depth_stencil_state(&self.ds_write);
             enc.set_front_facing_winding(MTLWinding::CounterClockwise); enc.set_cull_mode(MTLCullMode::Front);
-            enc.set_vertex_buffer(0, Some(&self.arena), g_off); enc.set_fragment_buffer(0, Some(&self.arena), g_off); enc.set_fragment_textures(0, &[Some(&t.scene), Some(&self.air), Some(&self.sheet), Some(&t.rt_filt)]);
+            enc.set_vertex_buffer(0, Some(&self.arena), g_off); enc.set_fragment_buffer(0, Some(&self.arena), g_off); enc.set_fragment_textures(0, &[Some(&t.scene), Some(&self.air), Some(&self.sheet)]);
             for &off in &gum_offs { enc.set_vertex_buffer(1, Some(&self.arena), off); enc.set_fragment_buffer(1, Some(&self.arena), off); enc.draw_primitives(tri, 0, 36); }
             enc.end_encoding();
         }

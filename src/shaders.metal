@@ -38,7 +38,6 @@ struct Globals {
 struct Ray { packed_float3 origin; float minDistance; packed_float3 direction; float maxDistance; };
 
 constexpr sampler sRep(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
-constexpr sampler sSoft(filter::linear, mip_filter::linear, address::repeat);   // for blurry noise, which gains nothing from a sharper look
 constexpr sampler sLin(filter::linear, mip_filter::linear, address::clamp_to_edge);
 
 // ───────────────────────── helpers ─────────────────────────
@@ -237,7 +236,7 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     bool flat_ = abs(N.y) > 0.7, wall = layer == PLASTER || layer == BRICK || layer == CONC || layer == RENDER || layer == TILES;
     float2 wp = flat_ ? in.wpos.xz : float2(in.wpos.x + in.wpos.z, in.wpos.y), uv = in.uv;
     // slow and quick noise, lying still in the world: whatever is uneven about a surface comes from here, so it never repeats
-    float4 far = texN.sample(sSoft, wp * 0.041, WEAR), mid = texN.sample(sSoft, wp * 0.23 + 0.37, WEAR);
+    float4 far = texN.sample(sRep, wp * 0.041, WEAR), mid = texN.sample(sRep, wp * 0.23 + 0.37, WEAR);
     float3 tone = float3(1.0); uint lay = layer;
     if (layer == BRICK) {                               // every brick is dealt from one of two packs, and has a colour of its own
         float row = floor(uv.y * 10.0), r10 = row - 10.0 * floor(row * 0.1), col = floor(uv.x * 7.0 + 0.5 * (row - 2.0 * floor(row * 0.5)) + 0.1 * sin(r10 * 2.4));
@@ -290,7 +289,7 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     if (wall) {
         // the corners say how high up the wall we are: 0 at the ground, 1 under the roof; things that are not walls have no say in it
         float up = (in.color.a * 255.0 - 128.0) / 125.0, low = 0.0, top = 0.0; if (in.color.a < 0.99) { low = saturate(1.0 - up / 0.24); top = saturate((up - 0.68) / 0.28); }
-        float3 w = texA.sample(sSoft, uv * float2(0.5, 0.055) + float2(0.0, floor(in.wpos.y * 0.2) * 0.31), WEAR).rgb; float4 chip = texA.sample(sSoft, uv * 0.61, WEAR);
+        float3 w = texA.sample(sRep, uv * float2(0.5, 0.055) + float2(0.0, floor(in.wpos.y * 0.2) * 0.31), WEAR).rgb; float4 chip = texA.sample(sRep, uv * 0.61, WEAR);
         if (layer == PLASTER) { alb = mix(alb, float3(luma(alb)) * 1.12 + 0.02, 0.3 * far.z * (1.0 - low)); alb *= 0.92 + 0.16 * far.w; alb *= 1.0 - 0.5 * a.a * smoothstep(0.4, 0.7, far.y); }
         if (layer == PLASTER || (layer == RENDER && in.color.a < 0.99)) {    // paint comes off down to the render, render was never finished or has let go of the bricks
             bool raw = layer == RENDER; float s = far.x * 0.42 + mid.x * 0.3 + chip.b * 0.28, cut = raw ? 0.7 - 0.08 * low : 0.85 - 0.17 * low - 0.06 * top, step_ = raw ? 0.0 : 0.05;
@@ -337,7 +336,7 @@ fragment DFrag d_fs(DOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     // pictures wear with the wall they are on: chips and thin places lie still in the world
     float3 p = worldPos(in.pos.xy * G.res.zw, in.pos.z, G); float2 q = float2(p.x + p.z, p.y), dx = dfdx(q), dy = dfdy(q);
     if (abs(in.nrm.y) < 0.5) {
-        float4 n = texN.sample(sSoft, q * 0.31, WEAR, gradient2d(dx * 0.31, dy * 0.31)), m = texN.sample(sSoft, q * 1.3, WEAR, gradient2d(dx * 1.3, dy * 1.3));
+        float4 n = texN.sample(sRep, q * 0.31, WEAR, gradient2d(dx * 0.31, dy * 0.31)), m = texN.sample(sRep, q * 1.3, WEAR, gradient2d(dx * 1.3, dy * 1.3));
         t *= (1.0 - 0.85 * smoothstep(0.78, 0.8, n.y * 0.34 + m.z * 0.36 + m.w * 0.3)) * (0.88 + 0.12 * m.y); t.rgb *= 0.86 + 0.14 * n.z;
     }
     DFrag o; o.albedo = float4(t.rgb * in.color.rgb, t.a); o.normal = float4(normalize(in.nrm), t.a); return o;
@@ -406,7 +405,7 @@ kernel void rt_blur(uint2 gid [[thread_position_in_grid]], constant float4& P [[
     float2 uv = (float2(fp) + 0.5) * G.res.zw, du = float(st) * G.misc.y * G.res.zw; float3 v0 = rayRaw(uv, G), vx = rayRaw(uv + float2(du.x, 0.0), G) - v0, vy = rayRaw(uv + float2(0.0, du.y), G) - v0, p0 = normalize(v0) * c.z;
     float spread = clamp(6.0 / c.w, 0.6, 3.0);   // lean harder on neighbours while the history is thin
     for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-        if ((x == 0 && y == 0) || (c.w > 9.0 && max(abs(x), abs(y)) > 1)) continue;      // a long history needs little help: the outer ring would weigh 7%
+        if ((x == 0 && y == 0) || (c.w > 9.0 && x * x + y * y > 2)) continue;      // a long history needs little help: the outer ring would weigh 7%
         int2 q = clamp(int2(gid) + int2(x, y) * st, int2(0), int2(w - 1, h - 1));
         float4 s = src.read(uint2(q)); float3 o = normalize(v0 + vx * float(x) + vy * float(y)) * s.z - p0;
         float wt = exp(-float(x * x + y * y) / (2.0 * spread)) * coplanar(o, N, c.z);
@@ -422,7 +421,7 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
     float d = gD.read(px);
     float3 cam = G.camPos.xyz, rd = rayDir(in.uv, G);
     LOut o;
-    if (d <= 0.0) { o.color = float4(applyFog(sky(rd, G, true), cam, rd, G.water.w > 0.5 ? 60.0 : 0.0, G), 1.0); o.lin = 4000.0; return o; }
+    if (d <= 0.0) { o.color = float4(applyFog(sky(rd, G, true), cam, rd, G.water.w > 0.5 ? 60.0 : 0.0, G), 4000.0); o.lin = 4000.0; return o; }
     float3 wp = worldPos(in.uv, d, G);
     float dist = length(wp - cam); rd = (wp - cam) / dist;
     float4 a = gA.read(px), nr = gN.read(px);
@@ -490,7 +489,7 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
     }
     float3 glow = gE.read(px).rgb; col += glow * pow(glow / max(max(glow.r, max(glow.g, glow.b)), 1e-4), float3(0.7));   // film bleaches bright things, so what shines starts out purer
     col = applyFog(col, cam, rd, dist, G);
-    o.color = float4(clean(col), 1.0); o.lin = dist; return o;
+    o.color = float4(clean(col), dist); o.lin = dist; return o;   // the distance is for the gummies, nothing blends with this alpha
 }
 
 // ───────────────────────── water ─────────────────────────
@@ -544,30 +543,41 @@ vertex GumIn gum_vs(uint vid [[vertex_id]], constant Globals& G [[buffer(0)]], c
 static float sdEll(float3 p, float3 r) { float k0 = length(p / r), k1 = length(p / (r * r)); return k0 * (k0 - 1.0) / max(k1, 1e-5); }
 static float sdCap(float3 p, float3 a, float3 b, float r) { float3 pa = p - a, ba = b - a; float h = saturate(dot(pa, ba) / dot(ba, ba)); return length(pa - ba * h) - r; }
 static float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
-static float gmap(float3 p, constant GummyU& U) {
+// How far off the jelly is, going by the parts whose bits are set.
+static float gmap(float3 p, uint parts, constant GummyU& U) {
     float d = 1e9; int n = int(U.params.x);
-    for (int i = 0; i < n; i++) { float4 a = U.prims[2 * i], b = U.prims[2 * i + 1]; float di = a.w > 0.5 ? sdCap(p, a.xyz, b.xyz, b.w) : sdEll(p - a.xyz, b.xyz); d = smin(d, di, 0.1); }
+    for (int i = 0; i < n; i++) {
+        if (((parts >> uint(i)) & 1u) == 0u) continue;
+        float4 a = U.prims[2 * i], b = U.prims[2 * i + 1]; float di = a.w > 0.5 ? sdCap(p, a.xyz, b.xyz, b.w) : sdEll(p - a.xyz, b.xyz); d = smin(d, di, 0.1);
+    }
     return d;
 }
+// The parts a ray comes near enough to for them to show or to melt into another. The rest of the body need not be looked at on the way.
+static uint partsBy(float3 p, float3 dir, constant GummyU& U) {
+    uint parts = 0u; int n = int(U.params.x);
+    for (int i = 0; i < n; i++) {
+        float4 a = U.prims[2 * i], b = U.prims[2 * i + 1]; bool cap = a.w > 0.5; float r = (cap ? length(b.xyz - a.xyz) * 0.5 + b.w : max(b.x, max(b.y, b.z))) + 0.15;
+        float3 c = (cap ? (a.xyz + b.xyz) * 0.5 : a.xyz) - p; c -= dir * max(dot(c, dir), 0.0); if (dot(c, c) < r * r) parts |= 1u << uint(i);
+    }
+    return parts;
+}
 struct GumOut { float4 color [[color(0)]]; float lin [[color(1)]]; float depth [[depth(any)]]; };
-fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]], constant GummyU& U [[buffer(1)]], texture2d<float> scene [[texture(0)]], texture3d<float> air [[texture(1)]], texture2d<float> sheet [[texture(2)]], texture2d<float> rt [[texture(3)]]) {
+fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]], constant GummyU& U [[buffer(1)]], texture2d<float> scene [[texture(0)]], texture3d<float> air [[texture(1)]], texture2d<float> sheet [[texture(2)]]) {
     float3 cam = G.camPos.xyz, rdw = normalize(in.wpos - cam);
     float3 ro = (U.invModel * float4(cam, 1.0)).xyz, rd = (U.invModel * float4(rdw, 0.0)).xyz;
     float sc = length(rd); rd /= sc;
     float3 i0 = (U.prims[30].xyz - ro) / rd, i1 = (U.prims[31].xyz - ro) / rd, lo = min(i0, i1), hi = max(i0, i1);
     float tn = max(max(lo.x, lo.y), max(lo.z, 0.0)), tf = min(hi.x, min(hi.y, hi.z));
     GumOut o; o.color = float4(0.0); o.lin = 0.0; o.depth = 0.0;
-    // what stands behind a wall need not be marched: the ray pass knows how far off things are, at half size
-    int2 hp = int2(in.pos.xy / G.misc.y), hm = int2(G.res.xy / G.misc.y) - 1; float wall = 0.0;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) wall = max(wall, rt.read(uint2(clamp(hp + int2(x, y), int2(0), hm))).z);
-    tf = min(tf, (wall * 1.02 + 0.3) * sc);
-    if (tn > tf || (tn <= 0.0 && gmap(ro, U) < 0.0016)) { discard_fragment(); return o; }   // nothing there, or the eye is inside it
+    tf = min(tf, (scene.read(uint2(in.pos.xy)).a * 1.002 + 0.02) * sc);          // whatever stands behind a wall need not be marched
+    uint parts = partsBy(ro, rd, U);
+    if (parts == 0u || tn > tf || (tn <= 0.0 && gmap(ro, parts, U) < 0.0016)) { discard_fragment(); return o; }   // nothing there, or the eye is inside it
     float t = tn; bool hit = false;
-    for (int i = 0; i < 64; i++) { float d = gmap(ro + rd * t, U); if (d < 0.0016) { hit = true; break; } t += d; if (t > tf) break; }
+    for (int i = 0; i < 64; i++) { float d = gmap(ro + rd * t, parts, U); if (d < 0.0016) { hit = true; break; } t += d; if (t > tf) break; }
     if (!hit) { discard_fragment(); return o; }
     float3 p = ro + rd * t;
     const float2 k = float2(1.0, -1.0); const float e = 0.0025;
-    float3 nl = normalize(k.xyy * gmap(p + k.xyy * e, U) + k.yyx * gmap(p + k.yyx * e, U) + k.yxy * gmap(p + k.yxy * e, U) + k.xxx * gmap(p + k.xxx * e, U));
+    float3 nl = normalize(k.xyy * gmap(p + k.xyy * e, parts, U) + k.yyx * gmap(p + k.yyx * e, parts, U) + k.yxy * gmap(p + k.yxy * e, parts, U) + k.xxx * gmap(p + k.xxx * e, parts, U));
     float3 wp = (U.model * float4(p, 1.0)).xyz;
     float3 N = normalize((float4(nl, 0.0) * U.invModel).xyz);    // inverse-transpose
     float4 clip = G.viewProj * float4(wp, 1.0);
@@ -582,14 +592,14 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     float dens = scale;
     // the view ray bends on the way in; follow it to see how much jelly it has to cross
     float3 rin = refract(rd, nl, 1.0 / 1.38); if (dot(rin, rin) < 0.5) rin = rd;
-    float ti = 0.03; for (int i = 0; i < 16; i++) { float d = gmap(p + rin * ti, U); if (d > 0.0) break; ti += max(-d, 0.02); }
+    parts = partsBy(p, rin, U); float ti = 0.03; for (int i = 0; i < 16; i++) { float d = gmap(p + rin * ti, parts, U); if (d > 0.0) break; ti += max(-d, 0.02); }
     // sunlight scattered toward the eye from three depths along that ray, each dimmed by the jelly it crossed going in and coming out
     float3 ll = normalize((U.invModel * float4(L, 0.0)).xyz);
     float3 lit = float3(0.0), qm = p;
     const float fr[3] = { 0.15, 0.5, 0.9 };
     for (int s = 0; s < 3; s++) {
         float ts = ti * fr[s]; float3 q = p + rin * ts; if (s == 1) qm = q;
-        float tl = 0.02; for (int i = 0; i < 6; i++) { float d = gmap(q + ll * tl, U); if (d > 0.0) break; tl += max(-d, 0.05); }
+        parts = partsBy(q, ll, U); float tl = 0.02; for (int i = 0; i < 6; i++) { float d = gmap(q + ll * tl, parts, U); if (d > 0.0) break; tl += max(-d, 0.05); }
         lit += exp(-ext * (ts + tl) * dens);
     }
     lit /= 3.0;
@@ -603,7 +613,7 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     if (near < G.air.x && G.counts.x > G.counts.z) irr += airFar(air, at, N, front.a, G).rgb * (G.air.x - near);
     float3 through = (irr + back) * 0.5;
     float3 deep = mix(base, base * base, saturate(ti * dens * 0.45));     // thick jelly runs deeper in colour
-    float occ = saturate(0.4 + 0.6 * gmap(p + nl * 0.1, U) / 0.1);        // creases: neck, armpits, between the feet
+    float occ = saturate(0.4 + 0.6 * gmap(p + nl * 0.1, 0xffffu, U) / 0.1);        // creases: neck, armpits, between the feet
     float cloud = 0.88 + 0.24 * vnoise(qm.xy * 4.3 + qm.z * 2.9);         // it is never perfectly even inside
     // point lights: muzzle flashes, blasts, street lamps
     float3 spec = float3(0.0), local = float3(0.0);
