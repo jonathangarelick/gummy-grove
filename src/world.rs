@@ -84,12 +84,13 @@ pub struct Solid {
     pub round: bool,
     pub y0: f32, pub y1: f32, pub rise: f32,  // underside, top along side 0, and how much higher the top is along side 2
     pub top: bool,                            // you can stand and climb on it
+    pub open: bool,                           // a railing: it stops you, but not a look or a jellybean
 }
 impl Solid {
-    pub fn disc(x: f32, z: f32, r: f32, y0: f32, y1: f32, top: bool) -> Solid { Solid { x, z, r, p: [Vec2::ZERO; 4], n: [Vec2::ZERO; 4], round: true, y0, y1, rise: 0.0, top } }
+    pub fn disc(x: f32, z: f32, r: f32, y0: f32, y1: f32, top: bool) -> Solid { Solid { x, z, r, p: [Vec2::ZERO; 4], n: [Vec2::ZERO; 4], round: true, y0, y1, rise: 0.0, top, open: false } }
     pub fn quad(p: Quad, y0: f32, y1: f32, rise: f32, top: bool) -> Solid {
         let c = middle(&p);
-        Solid { x: c.x, z: c.y, r: p.iter().map(|q| q.distance(c)).fold(0.0, f32::max), p, n: std::array::from_fn(|k| { let d = (p[(k + 1) % 4] - p[k]).normalize_or_zero(); v2(d.y, -d.x) }), round: false, y0, y1, rise, top }
+        Solid { x: c.x, z: c.y, r: p.iter().map(|q| q.distance(c)).fold(0.0, f32::max), p, n: std::array::from_fn(|k| { let d = (p[(k + 1) % 4] - p[k]).normalize_or_zero(); v2(d.y, -d.x) }), round: false, y0, y1, rise, top, open: false }
     }
     /// A box turned by `rot`, the same way as `Mat4::from_rotation_y`.
     pub fn boxy(x: f32, z: f32, hx: f32, hz: f32, rot: f32, y0: f32, y1: f32, top: bool) -> Solid {
@@ -232,7 +233,7 @@ impl World {
         for _ in 0..400 {
             let tx = if d.x.abs() < 1e-9 { f32::MAX } else { (edge(x, sx) - a.x) / d.x }; let tz = if d.z.abs() < 1e-9 { f32::MAX } else { (edge(z, sz) - a.z) / d.z };
             let t1 = tx.min(tz).min(1.0);
-            if (0..GN).contains(&x) && (0..GN).contains(&z) { for &i in self.grid.cell(x, z) { if let Some(t) = self.solids[i as usize].enter(a, d) { if t < best { best = t; } } } }
+            if (0..GN).contains(&x) && (0..GN).contains(&z) { for &i in self.grid.cell(x, z) { let c = &self.solids[i as usize]; if c.open { continue; } if let Some(t) = c.enter(a, d) { if t < best { best = t; } } } }
             if best <= t1 + 1e-6 || (x == ex && z == ez) || t1 >= 1.0 { break; }
             t0 = t0.max(t1); if tx < tz { x += sx; } else { z += sz; }
         }
