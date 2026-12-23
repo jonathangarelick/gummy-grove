@@ -94,8 +94,9 @@ impl Site<'_> {
     }
     fn sweet(&mut self) -> u32 { self.rng.pick(&SWEET) }
     /// Stand something against the walls of a place wherever it fits best, or leave it out.
-    fn set(&mut self, t: &mut Top, sides: usize, w: f32, d: f32, tall: bool, f: impl FnOnce(&mut Self)) { let Some((p, yaw)) = t.nook(&mut self.rng, sides, w, d, tall) else {
-        return }; self.put(p, yaw, f); }
+    fn set(&mut self, t: &mut Top, sides: usize, w: f32, d: f32, tall: bool, f: impl FnOnce(&mut Self)) {
+        if let Some((p, yaw)) = t.nook(&mut self.rng, sides, w, d, tall) { self.put(p, yaw, f); }
+    }
 }
 
 pub fn build(t: &mut Town, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<Solid>, lamps: &mut Vec<Lamp>) {
@@ -113,8 +114,8 @@ pub fn build(t: &mut Town, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut V
 /// and which spots must stay within reach of each other, with how much room to either side of whoever walks there.
 #[derive(Default)]
 struct Top {
-    y: f32, o: (usize, usize), w: usize, d: usize, cells: Vec<Quad>, xs: Vec<f32>, zs: Vec<f32>, busy: Vec<[f32; 4]>, over: Vec<[f32; 4]>, panes: Vec<[f32; 4]>, high: Vec<[f32; 4]>, gates: Vec<Vec2>,
-        doors: Vec<(usize, usize, usize)>, walk: f32, near: bool, live: bool, yard: bool
+    y: f32, o: (usize, usize), w: usize, d: usize, cells: Vec<Quad>, xs: Vec<f32>, zs: Vec<f32>, walk: f32, near: bool, live: bool, yard: bool,
+    busy: Vec<[f32; 4]>, over: Vec<[f32; 4]>, panes: Vec<[f32; 4]>, high: Vec<[f32; 4]>, gates: Vec<Vec2>, doors: Vec<(usize, usize, usize)>,
 }
 /// Do two rectangles x0, x1, z0, z1 come within `m` of each other?
 fn meet(a: &[f32; 4], b: &[f32; 4], m: f32) -> bool { a[1] > b[0] - m && a[0] < b[1] + m && a[3] > b[2] - m && a[2] < b[3] + m }
@@ -146,11 +147,10 @@ impl Top {
     /// Is there room for a rectangle, and could one still walk from every gate to every other afterwards?
     fn fits(&self, r: [f32; 4], blocks: bool) -> bool {
         let s = self.size();
-        if r[0] < 0.02 || r[2] < 0.02 || r[1] > s.x - 0.02 || r[3] > s.y - 0.02 || self.busy.iter().chain(&self.over).any(|b| meet(&r, b, 0.03)) || blocks
-            && self.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], self.walk + 0.2)) {
-            return false;
-        }
+        if r[0] < 0.02 || r[2] < 0.02 || r[1] > s.x - 0.02 || r[3] > s.y - 0.02 || self.busy.iter().chain(&self.over).any(|b| meet(&r, b, 0.03)) { return false; }
+        if blocks && self.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], self.walk + 0.2)) { return false; }
         if !blocks || !self.live { return true; }
+        // half-metre squares: which are open, and how many of them can one get to
         let (nx, nz) = ((s.x * 2.0).ceil() as usize, (s.y * 2.0).ceil() as usize); let mut open = vec![true; nx * nz]; let to = |v: f32, n: usize| ((v * 2.0 - 0.5).ceil().max(0.0) as usize).min(n);
         for b in self.busy.iter().chain([&r]) {
             for j in to(b[2] - self.walk, nz)..to(b[3] + self.walk, nz) { open[j * nx + to(b[0] - self.walk, nx)..j * nx + to(b[1] + self.walk, nx)].fill(false); }
@@ -206,10 +206,11 @@ impl Top {
     }
     /// A bare piece of wall `w` wide for something flat to hang on, over the low furniture. The wall is 15 cm behind the point returned.
     fn bare(&mut self, rng: &mut Rng, w: f32) -> Option<(Vec3, f32)> {
-        let s = self.size(); for _ in 0..30 {
+        let s = self.size();
+        for _ in 0..30 {
             let side = rng.below(4); let u = rng.r(w * 0.5 + 0.1, if side % 2 == 0 { s.x } else { s.y } - w * 0.5 - 0.1); let (r, c) = self.against(side, u, w, 0.3, 0.0);
-            if self.high.iter().chain(&self.panes).any(|b| meet(&r, b, 0.06)) || self.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], 0.85)) { continue; } self.high.push(r);
-            return Some(self.facing(side, c));
+            if self.high.iter().chain(&self.panes).any(|b| meet(&r, b, 0.06)) || self.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], 0.85)) { continue; }
+            self.high.push(r); return Some(self.facing(side, c));
         }
         None
     }
@@ -225,15 +226,16 @@ fn face_of(s: &Site, q: &Quad, k: usize, y: f32, u: f32) -> f32 {
 fn plot(s: &Site, i: usize, j: usize, w: usize, d: usize, room: bool) -> Top {
     let y = s.t.cell(i as i32, j as i32).y; let mut cells = Vec::new(); let (mut ways, mut views) = (Vec::new(), Vec::new());
     for cj in j..j + d { for ci in i..i + w {
-        let q = s.t.quad(ci, cj); let mut e = q;
+        // each side as a point on the face of its wall and the way it runs; the corners are where two of them meet
+        let q = s.t.quad(ci, cj); let mut line: [(Vec2, Vec2); 4] = std::array::from_fn(|k| (q[k], q[(k + 1) % 4] - q[k]));
         for k in 0..4 {
             let next = (ci as i32 + D4[k].0, cj as i32 + D4[k].1); if next.0 >= i as i32 && next.1 >= j as i32 && next.0 < (i + w) as i32 && next.1 < (j + d) as i32 { continue; }
             let f = |u: f32| face_of(s, &q, k, y + if room { 2.4 } else { 0.6 }, u); let (f0, f1) = if room { (f(0.25), f(0.75)) } else { (f(0.5), f(0.5)) }; let (a, b) = (q[k], q[(k + 1) % 4]);
-            let u = (b - a).normalize(); let out = v2(u.y, -u.x); e[k] -= out * (f0 * 1.5 - f1 * 0.5); e[(k + 1) % 4] -= out * (f1 * 1.5 - f0 * 0.5); let f = (f0 + f1) * 0.5;
+            let u = (b - a).normalize(); let out = v2(u.y, -u.x); line[k] = (a - out * (f0 * 1.5 - f1 * 0.5), b - a - out * ((f1 - f0) * 2.0)); let f = (f0 + f1) * 0.5;
             let m = (a + b) * 0.5 + out * (0.1 - f); let (low, high) = (s.free(m, 0.05, y + 0.5, y + 0.6), s.free(m, 0.05, y + 1.5, y + 1.6));
             if low && high && (room || s.t.cell(next.0, next.1).kind.walkable()) { ways.push((ci - i, cj - j, k)); } else if room && high { views.push((ci - i, cj - j, k)); }
         }
-        cells.push(e);
+        cells.push(std::array::from_fn(|k| { let ((p, u), (r, v)) = (line[(k + 3) % 4], line[k]); p + u * ((r - p).perp_dot(v) / u.perp_dot(v)) }));
     } }
     let mut t = Top { walk: if room { 0.62 } else { 0.55 }, live: true, yard: !room, ..Top::new(y, (i, j), w, d, cells) };
     let mid = |i: usize, j: usize| v2(t.xs[i] + t.xs[i + 1], t.zs[j] + t.zs[j + 1]) * 0.5; let half = |i: usize, j: usize| v2(t.xs[i + 1] - t.xs[i], t.zs[j + 1] - t.zs[j]) * 0.5;
@@ -304,8 +306,9 @@ fn ways(s: &mut Site, tops: &mut [Top]) {
         let (at, best) = can.iter().map(score).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap(); if best < 0.0 { break; }
         let (kind, a, b, m, _) = can.swap_remove(at);
         if if kind == 0 { plank(s, tops, a, b) } else { climb(s, tops, a) } {
-            for c in &mut can { let r = if c.0 == kind { 11.0 } else { 4.0 }; c.4 += (1.0 - m.distance(c.3) / r).max(0.0) * 14.0; } count[kind as usize] += 1;
-            for f in [a, b] { got[of[s.t.fronts[f].lot]] = true; } }
+            for c in &mut can { let r = if c.0 == kind { 11.0 } else { 4.0 }; c.4 += (1.0 - m.distance(c.3) / r).max(0.0) * 14.0; }
+            count[kind as usize] += 1; for f in [a, b] { got[of[s.t.fronts[f].lot]] = true; }
+        }
     }
     // who can stand on what (you jump higher than a bear), and where a neighbour must be able to step across
     let mut q: Vec<usize> = (0..n).filter(|&a| got[of[a]]).collect(); for &a in &q { tops[a].live = true; }
@@ -406,8 +409,10 @@ fn climb(s: &mut Site, tops: &mut [Top], a: usize) -> bool {
         let (x, up, roofed) = (x0 + 0.05 + slack * (((t / 2 + first) % tries) as f32 + 0.5) / tries as f32, if (t + first) % 2 == 0 { 1.0 } else { -1.0 }, t >= tries * 2);
         if roofed && n == 1 { return false; }
         // step number i takes up x..x + w, its top at a height of its own
-        let step = |i: usize| (if up > 0.0 { x + w * i as f32 } else { x + w * (n - 1 - i) as f32 }, if !roofed { rise * (i + 1) as f32 / (n + 1) as f32 } else if i == 0 { 1.06 }
-            else { (rise - 1.3).max(2.3) });
+        let step = |i: usize| {
+            let h = if !roofed { rise * (i + 1) as f32 / (n + 1) as f32 } else if i == 0 { 1.06 } else { (rise - 1.3).max(2.3) };
+            (if up > 0.0 { x + w * i as f32 } else { x + w * (n - 1 - i) as f32 }, h)
+        };
         let taken = |i: usize| { let (x, h) = step(i); s.t.fronts[a].busy.iter().any(|b| x + w > b[0] && x < b[1] && g + h > b[2] + 0.12 && (i == 0 || !roofed || b[3] > g + h - 0.1)) };
         let (all, at) = (x..x + w * n as f32, |x: f32, z: f32| { let p = xf.transform_point3(v3(x, 0.0, z)); v2(p.x, p.z) });
         if (0..n).any(taken) || (0..n).any(|i| { let (x, h) = step(i); !s.free(at(x + 0.5, 0.56), 0.42, g + 0.1, g + h + 1.95) }) { continue; }
@@ -423,10 +428,14 @@ fn climb(s: &mut Site, tops: &mut [Top], a: usize) -> bool {
         if let Some(b) = below { let (r, e) = (tops[b].strip(f, u(all.start), u(all.end), 0.0, d), tops[b].lay(f, u(step(0).0 + 0.5), d + 0.7)); tops[b].busy.push(r); tops[b].gates.push(e); }
         let e = tops[mine].lay(f, u(step(n - 1).0 + 0.5), -0.75); tops[mine].gates.push(e); f.busy.push([all.start - 0.1, all.end + 0.1, g - 0.3, y1]);
         let style = s.rng.below(4); let c = s.sweet();
-        for i in 0..n { let (x, h) = step(i); s.frame(base * Mat4::from_translation(v3(x + 0.5, 0.0, d * 0.5 + 0.01)), |s| {
-            if roofed && i == 1 { s.k.bx(CONC, w, 0.13, d, 0.0, h - 0.065, 0.0).bx(paint(c), w + 0.03, 0.05, d + 0.02, 0.0, h - 0.1, 0.0); s.block(0.0, 0.0, w, d, h - 0.13, h, true); }
-            else { heap(s, if style == 3 && i == 0 { 1 } else { style }, w, h, d); s.block(0.0, 0.0, w, d, -0.3, h, true); }
-        }); let (p, e) = (base.transform_point3(v3(x + 0.5, h + 0.006, d * 0.5)), base.transform_vector3(v3(0.0, 0.0, 0.34))); paws(s, p + e, p - e); }
+        for i in 0..n {
+            let (x, h) = step(i);
+            s.frame(base * Mat4::from_translation(v3(x + 0.5, 0.0, d * 0.5 + 0.01)), |s| {
+                if roofed && i == 1 { s.k.bx(CONC, w, 0.13, d, 0.0, h - 0.065, 0.0).bx(paint(c), w + 0.03, 0.05, d + 0.02, 0.0, h - 0.1, 0.0); s.block(0.0, 0.0, w, d, h - 0.13, h, true); }
+                else { heap(s, if style == 3 && i == 0 { 1 } else { style }, w, h, d); s.block(0.0, 0.0, w, d, -0.3, h, true); }
+            });
+            let (p, e) = (base.transform_point3(v3(x + 0.5, h + 0.006, d * 0.5)), base.transform_vector3(v3(0.0, 0.0, 0.34))); paws(s, p + e, p - e);
+        }
         return true;
     }
     false
@@ -435,20 +444,23 @@ fn climb(s: &mut Site, tops: &mut [Top], a: usize) -> bool {
 fn heap(s: &mut Site, style: usize, w: f32, h: f32, d: f32) {
     let layers = (h / 1.15).ceil().max(1.0); let lh = h / layers;
     match style {
-        0 => for i in 0..layers as usize { let (m, y, r) = (BOARD.shade(s.rng.r(0.85, 1.1)), i as f32 * lh, if i > 0 { s.rng.r(-0.05, 0.05) } else { 0.0 }); let at = s.at.crate_label; s.put(v3(0.0, y,
-            0.0), r, |s| {
-            on(s.k, m, w - 0.06, lh, d - 0.06, 0.0, 0.0, 0.0); let e = m.shade(0.82); for x in [-0.5, 0.5] { let x = x * (w - 0.09); on(s.k, e, 0.1, lh - 0.012, 0.03, x, 0.0, d * 0.5 - 0.02); }
-            for y in [0.0, lh - 0.1] { on(s.k, e, w - 0.02, 0.088, 0.035, 0.0, y, d * 0.5 - 0.018); }
-            for sx in [-1.0, 1.0] { for y in [0.0, lh - 0.1] { on(s.k, e, 0.03, 0.088, d - 0.02, sx * (w * 0.5 - 0.016), y, 0.0); } }
-            decal(s.dk, at, 0.0, lh * 0.5, d * 0.5 - 0.024, 0.66, 0.33, 0xffffff, 0.85, 0.0, 0.8); }); },
-        1 => { for x in [-0.36, 0.0, 0.36] {
-            on(s.k, WOODP, 0.1, 0.09, d - 0.04, x, 0.0, 0.0);
-        } let n = ((h - 0.12) / 0.2).round().max(1.0); let t = (h - 0.12) / n; on(s.k, WOODP, w - 0.02, 0.03, d - 0.02, 0.0, 0.09, 0.0);
+        0 => for i in 0..layers as usize {
+            let (m, r) = (BOARD.shade(s.rng.r(0.85, 1.1)), if i > 0 { s.rng.r(-0.05, 0.05) } else { 0.0 }); let at = s.at.crate_label;
+            s.put(v3(0.0, i as f32 * lh, 0.0), r, |s| {
+                on(s.k, m, w - 0.06, lh, d - 0.06, 0.0, 0.0, 0.0); let e = m.shade(0.82); for x in [-0.5, 0.5] { let x = x * (w - 0.09); on(s.k, e, 0.1, lh - 0.012, 0.03, x, 0.0, d * 0.5 - 0.02); }
+                for y in [0.0, lh - 0.1] { on(s.k, e, w - 0.02, 0.088, 0.035, 0.0, y, d * 0.5 - 0.018); }
+                for sx in [-1.0, 1.0] { for y in [0.0, lh - 0.1] { on(s.k, e, 0.03, 0.088, d - 0.02, sx * (w * 0.5 - 0.016), y, 0.0); } }
+                decal(s.dk, at, 0.0, lh * 0.5, d * 0.5 - 0.024, 0.66, 0.33, 0xffffff, 0.85, 0.0, 0.8);
+            });
+        },
+        1 => {
+            for x in [-0.36, 0.0, 0.36] { on(s.k, WOODP, 0.1, 0.09, d - 0.04, x, 0.0, 0.0); } on(s.k, WOODP, w - 0.02, 0.03, d - 0.02, 0.0, 0.09, 0.0);
+            let n = ((h - 0.12) / 0.2).round().max(1.0); let t = (h - 0.12) / n;
             for i in 0..n as usize {
                 let m = BRICK.shade(s.rng.r(0.8, 1.08)); let (x, z, r) = (s.rng.r(-0.02, 0.02), s.rng.r(-0.02, 0.02), s.rng.r(-0.025, 0.025));
                 s.put(v3(x, 0.12 + i as f32 * t, z), r, |s| on(s.k, m, w - 0.1, t - 0.006, d - 0.1, 0.0, 0.0, 0.0));
             }
-            }
+        }
         2 => {
             let n = (h / 0.34).round(); let t = h / n;
             for i in 0..n as usize {
@@ -495,7 +507,7 @@ fn furnish(s: &mut Site, top: &mut Top, n: usize, walls: &[usize]) {
             0..=2 => washing(s, v3(-w * 0.5, 1.8, 0.0), v3(w * 0.5, 1.8, 0.0), true),
             3 => table_set(s), 4 => { let h = s.rng.r(0.4, 0.9); heap(s, 1, w, h, d); s.block(0.0, 0.0, w, d, 0.0, h, true); } 5 => sand(s), 6 => bags(s), 7 | 8 => tins(s, w), 9 => tyre(s),
             10 => s.frame(Mat4::from_rotation_y(north), dish_big), 11 | 12 => s.frame(Mat4::from_rotation_y(north), aerial), 13 => pool(s), 14 => grill(s), 15 => speakers(s),
-                16 => football(s.k, 0.0, 0.11, 0.0), 17 => gas(s), _ => sunbath(s)
+            16 => football(s.k, 0.0, 0.11, 0.0), 17 => gas(s), _ => sunbath(s)
         });
     }
 }
@@ -549,8 +561,7 @@ fn next_floor(s: &mut Site, top: &mut Top, walls: &[usize], fine: bool) {
                 let g = s.rng.r(0.45, 0.65);
                 for (x, w) in [((a + mid - g) * 0.5, mid - g - a), ((b + mid + g) * 0.5, b - mid - g)] { on(s.k, BRICK, w, h - sill, 0.13, x, sill, z); s.block(x, z, w, 0.14, sill, h, true); }
                 if h > 2.0 { on(s.k, CONC, b - a, 0.16, 0.15, mid, h - 0.02, z); }
-            }
-            else {
+            } else {
                 let n = 4; let left = s.rng.chance(0.5);
                 for i in 0..n {
                     let w = (b - a) / n as f32; let e = (h - sill) * (n - i) as f32 / n as f32; let x = if left { a + w * (i as f32 + 0.5) } else { b - w * (i as f32 + 0.5) };
@@ -916,10 +927,10 @@ fn open_air_barber(s: &mut Site) {
 }
 /// Two concrete basins with a ribbed end for scrubbing, a tap each, and suds.
 fn basins(s: &mut Site) {
-    for x in [-0.65, 0.65] { on(s.k, CONC, 0.3, 0.55, 0.5, x, 0.0, 0.0); on(s.k, CONC, 1.2, 0.05, 0.68, x, 0.55, 0.0); for (a, b, w, d) in [(0.0, 0.31, 1.2, 0.06), (0.0, -0.31, 1.2, 0.06),
-        (-0.57, 0.0, 0.06, 0.62), (0.57, 0.0, 0.06, 0.62), (0.1, 0.0, 0.05, 0.6)] {
-        on(s.k, CONC.shade(1.05), w, 0.3, d, x + a, 0.58, b);
-    } s.k.rect_xy(TILES.tint(0xf7f1e4), x - 0.6, x + 0.6, 0.9, 1.5, -0.35);
+    let rims = [(0.0, 0.31, 1.2, 0.06), (0.0, -0.31, 1.2, 0.06), (-0.57, 0.0, 0.06, 0.62), (0.57, 0.0, 0.06, 0.62), (0.1, 0.0, 0.05, 0.6)];
+    for x in [-0.65, 0.65] {
+        on(s.k, CONC, 0.3, 0.55, 0.5, x, 0.0, 0.0); on(s.k, CONC, 1.2, 0.05, 0.68, x, 0.55, 0.0); for (a, b, w, d) in rims { on(s.k, CONC.shade(1.05), w, 0.3, d, x + a, 0.58, b); }
+        s.k.rect_xy(TILES.tint(0xf7f1e4), x - 0.6, x + 0.6, 0.9, 1.5, -0.35);
         let w = mat(L_FLAT, 0x8fd3e0, 0.06, 0.0); s.k.quad(w, v3(x - 0.55, 0.8, 0.28), v3(x + 0.08, 0.8, 0.28), v3(x + 0.08, 0.8, -0.28), v3(x - 0.55, 0.8, -0.28));
         for i in 0..5 { on(s.k, CONC, 0.03, 0.03 + 0.004 * i as f32, 0.54, x + 0.18 + i as f32 * 0.08, 0.76 + 0.016 * i as f32, 0.0); }
         s.k.cyl(CHROME, 0.016, 0.016, v3(x - 0.25, 1.15, -0.34), v3(x - 0.25, 1.12, -0.12), 5, false);
@@ -927,7 +938,7 @@ fn basins(s: &mut Site) {
             let (a, b, r) = (s.rng.r(-0.5, 0.0), s.rng.r(-0.2, 0.2), s.rng.r(0.05, 0.1)); lump(s.k, plastic(0xffffff), r * 2.0, r, r * 2.0, x + a, 0.8, b);
             if i < 2 { lump(s.k, plastic(0xffffff), r * 1.4, r, r * 1.4, x + a * 0.8, 0.8 + r * 0.6, b); }
         }
-        }
+    }
     s.block(0.0, 0.0, 2.5, 0.68, 0.0, 0.88, true); let c = s.sweet(); turn(s.k, plastic(c), v3(0.0, 0.0, 0.2), &[(0.11, 0.0), (0.15, 0.27), (0.13, 0.27), (0.0, 0.2)], 8);
 }
 /// A small guitar leaning on whatever is there.
@@ -957,9 +968,8 @@ fn fountain(s: &mut Site) {
     k.ellipsoid(red.shade(1.12), v3(0.17, 0.13, 0.12), v3(0.0, y - 0.08, f + 0.22), 10, false).ellipsoid(DARK, v3(0.045, 0.03, 0.03), v3(0.0, y - 0.01, f + 0.33), 6, false);
     turn(k, GOLD, v3(0.0, y + 0.33, f), &[(0.17, 0.0), (0.2, 0.12)], 10);
     for i in 0..5 {
-        let a = i as f32 * TAU / 5.0;
-        spike(k, GOLD, v3((a - 0.5).sin() * 0.19, y + 0.44, f + (a - 0.5).cos() * 0.19), v3((a + 0.5).sin() * 0.19, y + 0.44, f + (a + 0.5).cos() * 0.19), v3(a.sin() * 0.23, y + 0.6,
-            f + a.cos() * 0.23), v3(a.sin(), 0.2, a.cos()));
+        let a = i as f32 * TAU / 5.0; let p = |a: f32, r: f32, h: f32| v3(a.sin() * r, y + h, f + a.cos() * r);
+        spike(k, GOLD, p(a - 0.5, 0.19, 0.44), p(a + 0.5, 0.19, 0.44), p(a, 0.23, 0.6), v3(a.sin(), 0.2, a.cos()));
     }
     let jet = |t: f32| v3(0.0, y - 0.13 + 0.12 * t - 1.24 * t * t, f + 0.32 + 0.5 * t); let foam = mat(L_FLAT, 0xd8f2f6, 0.08, 0.0).glow(0.03);
     for i in 0..7 { k.cyl(foam, 0.03 + 0.003 * i as f32, 0.033 + 0.003 * i as f32, jet(i as f32 / 7.0), jet((i + 1) as f32 / 7.0), 6, false); } let e = jet(1.0);
@@ -994,20 +1004,21 @@ fn scarebear(s: &mut Site) {
         for i in 0..4 { let a = i as f32 * 1.6; blade(k, plastic(0xe6c45a), v3(0.56 * e, 1.24, 0.0), v3(e, a.sin() * 0.5, a.cos() * 0.5).normalize(), 0.18, 0.05, 0.03, 1); }
         k.ellipsoid(sack, v3(0.085, 0.085, 0.05), v3(0.17 * e, 1.79, 0.0), 7, false); k.ellipsoid(DARK, v3(0.022, 0.026, 0.012), v3(0.075 * e, 1.63, 0.195), 5, false);
     }
-    k.ellipsoid(sack, v3(0.22, 0.21, 0.2), v3(0.0, 1.58, 0.0), 10, false).ellipsoid(sack.shade(1.15), v3(0.09, 0.07, 0.06), v3(0.0, 1.53, 0.18), 7, false).ellipsoid(DARK, v3(0.028, 0.02, 0.02),
-        v3(0.0, 1.56, 0.235), 5, false);
+    k.ellipsoid(sack, v3(0.22, 0.21, 0.2), v3(0.0, 1.58, 0.0), 10, false).ellipsoid(sack.shade(1.15), v3(0.09, 0.07, 0.06), v3(0.0, 1.53, 0.18), 7, false);
+    k.ellipsoid(DARK, v3(0.028, 0.02, 0.02), v3(0.0, 1.56, 0.235), 5, false);
     let straw = mat(L_FABRIC, 0xe9cf7a, 0.0, 0.0);
     s.frame(Mat4::from_translation(v3(0.03, 1.74, -0.02)) * Mat4::from_rotation_z(-0.16), |s| {
         turn(s.k, straw, Vec3::ZERO, &[(0.38, -0.02), (0.17, 0.02), (0.15, 0.16), (0.0, 0.18)], 12); turn(s.k, plastic(0x4c9fdd), Vec3::ZERO, &[(0.175, 0.02), (0.168, 0.07)], 12);
     });
     s.round(0.0, 0.0, 0.26, 0.0, 1.8, false);
 }
-/// Hopscotch, chalked on the ground: one, two side by side, one, and so on to heaven.
+/// Hopscotch, chalked on the ground: one, two side by side, one, and so on up to the sky.
 fn hopscotch(s: &mut Site) {
-    let chalk = mat(L_SAND, 0xf7f2e6, 0.0, 0.0); let mut z = 1.6; for i in 0..7 {
-        let c = [0xf08ab6, 0x7dcfa6, 0xf6cd45, 0x4c9fdd][i % 4]; for x in if i % 2 == 1 { &[-0.23, 0.23][..] } else { &[0.0][..] } {
-            let r = |k: &mut Kit, m: Mat, x0: f32, x1: f32, z0: f32, z1: f32, y: f32| k.quad(m, v3(x0, y, z1), v3(x1, y, z1), v3(x1, y, z0), v3(x0, y, z0)); let (a, b) = (0.21, 0.02);
-            r(s.k, mat(L_SAND, c, 0.0, 0.0), x - a, x + a, z - a, z + a, 0.012);
+    let r = |k: &mut Kit, m: Mat, x0: f32, x1: f32, z0: f32, z1: f32, y: f32| k.quad(m, v3(x0, y, z1), v3(x1, y, z1), v3(x1, y, z0), v3(x0, y, z0));
+    let chalk = mat(L_SAND, 0xf7f2e6, 0.0, 0.0); let (a, b) = (0.21, 0.02); let mut z = 1.6;
+    for i in 0..7 {
+        for x in if i % 2 == 1 { &[-0.23, 0.23][..] } else { &[0.0][..] } {
+            r(s.k, mat(L_SAND, [0xf08ab6, 0x7dcfa6, 0xf6cd45, 0x4c9fdd][i % 4], 0.0, 0.0), x - a, x + a, z - a, z + a, 0.012);
             for (x0, x1, z0, z1) in [(-a, a, -a, -a + b), (-a, a, a - b, a), (-a, -a + b, -a, a), (a - b, a, -a, a)] { r(s.k, chalk, x + x0, x + x1, z + z0, z + z1, 0.015); }
         }
         z -= 0.45;
@@ -1038,8 +1049,8 @@ fn telescope(s: &mut Site) {
     let k = &mut *s.k; let m = mat(L_FLAT, 0x2f8f86, 0.25, 0.2); turn(k, m, Vec3::ZERO, &[(0.24, 0.0), (0.2, 0.06), (0.07, 0.12), (0.055, 1.05), (0.11, 1.1), (0.11, 1.18)], 10);
     s.frame(Mat4::from_translation(v3(0.0, 1.36, 0.0)) * Mat4::from_rotation_y(PI) * Mat4::from_rotation_x(0.12), |s| {
         for x in [-0.085, 0.085] {
-            s.k.cyl(m, 0.075, 0.09, v3(x, 0.0, -0.24), v3(x, 0.0, 0.3), 10, true).cyl(GLASS, 0.07, 0.07, v3(x, 0.0, 0.3), v3(x, 0.0, 0.306), 10, true).cyl(DARK, 0.045, 0.04, v3(x, 0.0, -0.33),
-                v3(x, 0.0, -0.24), 8, true);
+            s.k.cyl(m, 0.075, 0.09, v3(x, 0.0, -0.24), v3(x, 0.0, 0.3), 10, true).cyl(GLASS, 0.07, 0.07, v3(x, 0.0, 0.3), v3(x, 0.0, 0.306), 10, true);
+            s.k.cyl(DARK, 0.045, 0.04, v3(x, 0.0, -0.33), v3(x, 0.0, -0.24), 8, true);
         }
         s.k.bx(m, 0.34, 0.2, 0.16, 0.0, -0.05, 0.02).bx(GOLD, 0.06, 0.03, 0.02, 0.0, 0.02, -0.07);
     });
@@ -1114,11 +1125,12 @@ fn pitch(s: &mut Site, mut t: Top) {
     let mut walls: Vec<usize> = (0..s.t.fronts.len()).filter(|&n| {
         let f = &s.t.fronts[n]; let (a, b) = (f.cell.0 - t.o.0 as i32, f.cell.1 - t.o.1 as i32); f.open && a >= 0 && b >= 0 && a < t.w as i32 && b < t.d as i32 && f.x1 - f.x0 > 2.7
     }).collect();
-    walls.sort_by_key(|&n| s.t.fronts[n].side); let mut left = [true, true, true];
+    walls.sort_by_key(|&n| s.t.fronts[n].side); let mut left = [true, true];
     for n in walls {
         let f = &mut s.t.fronts[n]; let (m, g, xf) = ((f.x0 + f.x1) * 0.5, f.g0, f.xf);
-        if left[0] && f.claim(m - 1.3, m + 1.3, g + 2.6, g + 3.9) { left[0] = false; s.frame(xf * Mat4::from_translation(v3(m, g + 3.25, 0.0)), scoreboard); } else if left[1]
-            && f.claim(m - 1.3, m + 1.3, g + 0.5, g + 1.8) {
+        if left[0] && f.claim(m - 1.3, m + 1.3, g + 2.6, g + 3.9) {
+            left[0] = false; s.frame(xf * Mat4::from_translation(v3(m, g + 3.25, 0.0)), scoreboard);
+        } else if left[1] && f.claim(m - 1.3, m + 1.3, g + 0.5, g + 1.8) {
             left[1] = false; let r = s.at.mural; s.frame(xf, |s| decal(s.dk, r, m, g + 1.15, 0.012, 2.6, 1.3, 0xffffff, 1.0, 0.0, 0.9));
         }
     }
@@ -1128,8 +1140,8 @@ fn pitch(s: &mut Site, mut t: Top) {
 fn goal(s: &mut Site) {
     let (w, h, d) = (2.0, 2.05, 1.05);
     for x in [-w, w] {
-        s.k.cyl(WHITE, 0.055, 0.055, v3(x, 0.0, 0.0), v3(x, h, 0.0), 8, true).cyl(WHITE, 0.03, 0.03, v3(x, h, 0.0), v3(x, h, d * 0.45), 5, false).cyl(WHITE, 0.03, 0.03, v3(x, h, d * 0.45),
-            v3(x, 0.0, d), 5, false);
+        let knee = v3(x, h, d * 0.45); s.k.cyl(WHITE, 0.055, 0.055, v3(x, 0.0, 0.0), v3(x, h, 0.0), 8, true);
+        s.k.cyl(WHITE, 0.03, 0.03, v3(x, h, 0.0), knee, 5, false).cyl(WHITE, 0.03, 0.03, knee, v3(x, 0.0, d), 5, false);
         s.round(x, 0.0, 0.07, 0.0, h, false);
     }
     let k = &mut *s.k; k.cyl(WHITE, 0.055, 0.055, v3(-w - 0.05, h, 0.0), v3(w + 0.05, h, 0.0), 8, true).cyl(WHITE, 0.025, 0.025, v3(-w, 0.02, d), v3(w, 0.02, d), 5, false);
@@ -1280,7 +1292,7 @@ fn arcade(s: &mut Site) {
         screen(s.k, plastic(c).glow(0.3), x, x + 0.05, y, y + 0.06 + 0.02 * (i % 2) as f32, 0.005);
     }
     let k = &mut *s.k; rod(k, CHROME, 0.01, v3(-0.17, 0.92, 0.18), v3(-0.17, 1.02, 0.2)); lump(k, plastic(b), 0.05, 0.05, 0.05, -0.17, 1.01, 0.2);
-    for i in 0..4 { let c = SWEET[i * 2]; let x = 0.0 + i as f32 * 0.075; on(s.k, plastic(c).glow(0.12), 0.045, 0.02, 0.045, x, 0.915, 0.18); } s.block(0.0, 0.0, 0.7, 0.72, 0.0, 1.8, true);
+    for i in 0..4 { let c = SWEET[i * 2]; let x = i as f32 * 0.075; on(s.k, plastic(c).glow(0.12), 0.045, 0.02, 0.045, x, 0.915, 0.18); } s.block(0.0, 0.0, 0.7, 0.72, 0.0, 1.8, true);
 }
 /// A sphere made of a hundred little faces, each its own colour: gum balls behind glass, a disco ball, a bunch of whatever.
 fn patchwork(s: &mut Site, c: Vec3, r: f32, m: impl Fn(u32) -> Mat) {
@@ -1370,18 +1382,18 @@ fn rooms(s: &mut Site) {
                 }
             }
         }
-        for (n, q) in top.cells.iter().enumerate() { let (a, b) = (n % top.w, n / top.w); for k in 0..4 {
-            if !match k { 0 => b == 0, 1 => a == top.w - 1, 2 => b == top.d - 1, _ => a == 0 } { continue; } let door = top.doors.iter().any(|d| d.0 == a && d.1 == b && d.2 == k);
-            let (len, xf) = frame(q[k], q[(k + 1) % 4]); let old = s.k.push(Mat4::from_translation(v3(0.0, top.y, 0.0)) * xf * Mat4::from_translation(v3(0.0, 0.0, 0.006)));
+        for (n, q) in top.cells.iter().enumerate() { let (a, b) = (n % top.w, n / top.w); let edge = [b == 0, a == top.w - 1, b == top.d - 1, a == 0]; for k in (0..4).filter(|&k| edge[k]) {
+            let door = top.doors.iter().any(|d| d.0 == a && d.1 == b && d.2 == k);
+            let (len, xf) = frame(q[k], q[(k + 1) % 4]); let xf = Mat4::from_translation(v3(0.0, top.y, 0.0)) * xf; let old = s.k.push(xf * Mat4::from_translation(v3(0.0, 0.0, 0.006)));
             for (x0, x1) in if door { vec![(-len * 0.5, -0.76), (0.76, len * 0.5)] } else { vec![(-len * 0.5, len * 0.5)] } {
                 s.k.rect_xy(paint(dado), x0, x1, 0.0, 0.94, 0.0); s.k.rect_xy(plastic(CREAM), x0, x1, 0.94, 0.985, 0.002);
             }
             s.k.pop(old);
             if let (true, Some(g)) = (door, sign) {
                 let r = s.at.signs[g];
-                let old = (s.k.push(Mat4::from_translation(v3(0.0, top.y, 0.0)) * xf * Mat4::from_rotation_y(PI) * Mat4::from_translation(v3(0.0, 2.46, 0.22))),
-                    s.dk.push(Mat4::from_translation(v3(0.0, top.y, 0.0)) * xf * Mat4::from_rotation_y(PI) * Mat4::from_translation(v3(0.0, 2.46, 0.22))));
-                s.k.bx(plastic(CREAM), 2.0, 0.5, 0.05, 0.0, 0.0, 0.025); decal(s.dk, r, 0.0, 0.0, 0.06, 1.94, 0.46, 0xffffff, 1.0, 0.0, 0.5); s.k.pop(old.0); s.dk.pop(old.1);
+                s.frame(xf * Mat4::from_rotation_y(PI) * Mat4::from_translation(v3(0.0, 2.46, 0.22)), |s| {
+                    s.k.bx(plastic(CREAM), 2.0, 0.5, 0.05, 0.0, 0.0, 0.025); decal(s.dk, r, 0.0, 0.0, 0.06, 1.94, 0.46, 0xffffff, 1.0, 0.0, 0.5);
+                });
             }
         } }
         let z = top.size() * 0.5; let m = top.at(z).0;
@@ -1481,16 +1493,17 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
                 for (x, z, a) in [(-0.62, 0.1, 1.4), (0.62, 0.0, -1.5), (0.05, 0.6, 3.0)] { s.put(v3(x * 0.95, 0.0, z * 0.9), a, |s| chair(s.k, m)); } football(s.k, 0.1, 0.84, 0.05);
             });
             let e = t.size(); let (p, yaw, _) = t.at(v2(e.x * 0.46, e.y * 0.42));
-            s.put(p, yaw, |s| { for i in 0..19 {
-                let (a, r) = (i as f32 * 2.4, 0.125 * (i as f32).sqrt()); let (c, y) = (s.sweet(), 2.22 + (i % 3) as f32 * 0.16 - 0.1 * (1.0 - r));
-                s.k.ellipsoid(mat(L_FLAT, c, 0.12, 0.0), v3(0.135, 0.165, 0.135), v3(a.sin() * r, y, a.cos() * r), 7, false);
-            }
+            s.put(p, yaw, |s| {
+                for i in 0..19 {
+                    let (a, r) = (i as f32 * 2.4, 0.125 * (i as f32).sqrt()); let (c, y) = (s.sweet(), 2.22 + (i % 3) as f32 * 0.16 - 0.1 * (1.0 - r));
+                    s.k.ellipsoid(mat(L_FLAT, c, 0.12, 0.0), v3(0.135, 0.165, 0.135), v3(a.sin() * r, y, a.cos() * r), 7, false);
+                }
                 let hoop = [(0.2, 2.74), (0.6, 2.58), (0.72, 2.32), (0.55, 2.08), (0.25, 1.99)];
                 let p = |i: usize, j: usize| { let (a, (r, y)) = (i as f32 / 12.0 * TAU, hoop[j]); v3(a.sin() * r, y, a.cos() * r) };
                 for i in 0..12 {
                     for j in 0..5 { s.k.cyl(plastic(CREAM), 0.005, 0.005, p(i, j), p(i + 1, j), 3, false); if j < 4 { s.k.cyl(plastic(CREAM), 0.005, 0.005, p(i, j), p(i, j + 1), 3, false); } }
                 }
-                });
+            });
             for (a, b) in [(v2(0.1, 0.15), v2(e.x - 0.1, e.y - 0.2)), (v2(0.1, e.y - 0.2), v2(e.x - 0.1, 0.15))] {
                 let (a, b) = (t.at(a).0, t.at(b).0); bunting(s.k, &mut s.rng, a + Vec3::Y * 2.68, b + Vec3::Y * 2.68, 0.16, 0.2, 0);
             }
@@ -1573,8 +1586,8 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
                 s.set(t, we + no, 0.95, 1.25, true, |s| {
                     s.frame(Mat4::from_translation(v3(0.0, 0.0, -0.32)), |s| {
                         on(s.k, wood, 0.92, 0.04, 0.58, 0.0, 0.7, 0.0); for x in [-0.44, 0.44] { on(s.k, wood, 0.04, 0.7, 0.55, x, 0.0, 0.0); }
-                        s.k.bx(DARK, 0.52, 0.34, 0.03, 0.0, 1.0, -0.12).bx(DARK, 0.05, 0.12, 0.05, 0.0, 0.8, -0.13).rect_xy(plastic([0x4c9fdd, 0xf08ab6, 0x7dcfa6][i]).glow(0.22), -0.24, 0.24, 0.85,
-                            1.15, -0.1);
+                        s.k.bx(DARK, 0.52, 0.34, 0.03, 0.0, 1.0, -0.12).bx(DARK, 0.05, 0.12, 0.05, 0.0, 0.8, -0.13);
+                        s.k.rect_xy(plastic([0x4c9fdd, 0xf08ab6, 0x7dcfa6][i]).glow(0.22), -0.24, 0.24, 0.85, 1.15, -0.1);
                         for j in 0..3 { let c = plastic(SWEET[(i * 3 + j) % 8]).glow(0.3); s.k.rect_xy(c, -0.2 + j as f32 * 0.14, -0.12 + j as f32 * 0.14, 0.9, 0.96 + 0.07 * j as f32, -0.096); }
                         on(s.k, DARK, 0.4, 0.025, 0.14, 0.0, 0.74, 0.13); on(s.k, DARK, 0.18, 0.42, 0.42, -0.3, 0.0, 0.0); s.block(0.0, 0.0, 0.92, 0.58, 0.0, 0.74, true);
                     });
@@ -1685,23 +1698,27 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
         }
         // the bar on the square
         8 => {
-            s.set(t, no, 3.9, 2.15, true, |s| { for x in [-0.98, 0.98] {
-                s.put(v3(x, 0.95, -0.9), 0.0, |s| {
-                    let hard = std::mem::replace(&mut s.hard, false);
-                    shelves(s, wood, 1.9, 1.35, 0.28, 3, |s, j, y| for x in row(1.8, 0.15) {
-                        if s.rng.chance(0.9) {
+            s.set(t, no, 3.9, 2.15, true, |s| {
+                for x in [-0.98, 0.98] {
+                    s.put(v3(x, 0.95, -0.9), 0.0, |s| {
+                        s.hard = false;
+                        shelves(s, wood, 1.9, 1.35, 0.28, 3, |s, j, y| for x in row(1.8, 0.15) {
+                            if !s.rng.chance(0.9) { continue; }
                             let c = s.rng.pick(&[0x3f7a3a, 0x7a4a22, 0xe5485d, 0xf6cd45, 0x4c9fdd, 0xf08ab6, 0xd8e8ea]); let h = s.rng.r(0.24, 0.34) - 0.02 * j as f32; bottle(s.k, c, x, y, 0.0, h);
-                        }
+                        });
+                        s.hard = true;
                     });
-                    s.hard = hard;
+                }
+                on(s.k, WOODP, 3.85, 0.92, 0.36, 0.0, 0.0, -0.87); s.block(0.0, -0.87, 3.85, 0.36, 0.0, 2.3, true);
+                s.frame(Mat4::from_translation(v3(0.0, 0.0, -0.1)), |s| {
+                    on(s.k, TILES.tint(0x4f9a8a), 3.6, 1.0, 0.44, 0.0, 0.0, 0.42);
+                    s.k.bx(mat(L_WOOD, 0x6a4026, 0.0, 0.0), 3.8, 0.06, 0.62, 0.0, 1.03, 0.42).cyl(CHROME, 0.022, 0.022, v3(-1.75, 0.2, 0.74), v3(1.75, 0.2, 0.74), 6, false);
+                    s.block(0.0, 0.42, 3.7, 0.52, 0.0, 1.06, true); for x in [-1.5, -0.95, 0.95, 1.5] { let c = s.rng.pick(&[0xe5485d, 0xf6cd45]); stool(s, c, x, 0.98, 0.76); }
+                    turn(s.k, GOLD, v3(0.9, 1.06, 0.36), &[(0.06, 0.0), (0.03, 0.05), (0.03, 0.34), (0.05, 0.38), (0.0, 0.42)], 8);
+                    s.k.cyl(GOLD, 0.014, 0.014, v3(0.9, 1.32, 0.38), v3(0.9, 1.3, 0.52), 5, false).bx(plastic(0xe5485d), 0.03, 0.16, 0.03, 0.9, 1.5, 0.42);
+                    for x in [-1.5, -0.62, -0.44, 0.35, 1.45] { let c = s.rng.pick(&[0xf0a03a, 0xe5485d, 0x7dcfa6]); glass(s.k, c, x, 1.06, 0.5); }
                 });
-            } on(s.k, WOODP, 3.85, 0.92, 0.36, 0.0, 0.0, -0.87); s.block(0.0, -0.87, 3.85, 0.36, 0.0, 2.3, true); s.frame(Mat4::from_translation(v3(0.0, 0.0, -0.1)), |s| {
-                on(s.k, TILES.tint(0x4f9a8a), 3.6, 1.0, 0.44, 0.0, 0.0, 0.42);
-                s.k.bx(mat(L_WOOD, 0x6a4026, 0.0, 0.0), 3.8, 0.06, 0.62, 0.0, 1.03, 0.42).cyl(CHROME, 0.022, 0.022, v3(-1.75, 0.2, 0.74), v3(1.75, 0.2, 0.74), 6, false);
-                s.block(0.0, 0.42, 3.7, 0.52, 0.0, 1.06, true); for x in [-1.5, -0.95, 0.95, 1.5] { let c = s.rng.pick(&[0xe5485d, 0xf6cd45]); stool(s, c, x, 0.98, 0.76); }
-                turn(s.k, GOLD, v3(0.9, 1.06, 0.36), &[(0.06, 0.0), (0.03, 0.05), (0.03, 0.34), (0.05, 0.38), (0.0, 0.42)], 8);
-                s.k.cyl(GOLD, 0.014, 0.014, v3(0.9, 1.32, 0.38), v3(0.9, 1.3, 0.52), 5, false).bx(plastic(0xe5485d), 0.03, 0.16, 0.03, 0.9, 1.5, 0.42);
-                for x in [-1.5, -0.62, -0.44, 0.35, 1.45] { let c = s.rng.pick(&[0xf0a03a, 0xe5485d, 0x7dcfa6]); glass(s.k, c, x, 1.06, 0.5); } }); });
+            });
             s.set(t, ea + we, 0.8, 0.6, true, jukebox);
             s.set(t, any, 0.75, 0.7, true, |s| {
                 on(s.k, plastic(0xe5485d), 0.7, 1.75, 0.62, 0.0, 0.03, 0.0); s.k.rect_xy(mat(L_FLAT, 0xbfe9f5, 0.1, 0.0).glow(0.12), -0.29, 0.29, 0.22, 1.5, 0.315);
@@ -1777,23 +1794,24 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
         }
         // a kitchen no wider than a corridor, with something on the stove
         _ => {
-            s.set(t, no, 2.5, 0.65, true, |s| { on(s.k, plastic(0x7dcfa6), 1.6, 0.82, 0.58, -0.44, 0.0, 0.0); s.k.bx(CREAM_TOP, 1.64, 0.05, 0.64, -0.43, 0.845, 0.0).bx(CHROME, 0.5, 0.02, 0.4, -0.8,
-                0.872, 0.02).bx(DARK, 0.4, 0.01, 0.3, -0.8, 0.884, 0.02); for x in [-0.95, -0.42, 0.1] {
-                s.k.rect_xy(plastic(0x5fb58c), x - 0.22, x + 0.22, 0.1, 0.74, 0.295); s.k.bx(CHROME, 0.1, 0.02, 0.02, x, 0.66, 0.3);
-            } s.k.cyl(CHROME, 0.014, 0.014, v3(-0.8, 0.87, -0.2), v3(-0.8, 1.12, -0.2), 5, false).cyl(CHROME, 0.014, 0.014, v3(-0.8, 1.12, -0.2), v3(-0.8, 1.08, -0.04), 5, false);
+            s.set(t, no, 2.5, 0.65, true, |s| {
+                on(s.k, plastic(0x7dcfa6), 1.6, 0.82, 0.58, -0.44, 0.0, 0.0); s.k.bx(CREAM_TOP, 1.64, 0.05, 0.64, -0.43, 0.845, 0.0);
+                s.k.bx(CHROME, 0.5, 0.02, 0.4, -0.8, 0.872, 0.02).bx(DARK, 0.4, 0.01, 0.3, -0.8, 0.884, 0.02);
+                for x in [-0.95, -0.42, 0.1] { s.k.rect_xy(plastic(0x5fb58c), x - 0.22, x + 0.22, 0.1, 0.74, 0.295); s.k.bx(CHROME, 0.1, 0.02, 0.02, x, 0.66, 0.3); }
+                s.k.cyl(CHROME, 0.014, 0.014, v3(-0.8, 0.87, -0.2), v3(-0.8, 1.12, -0.2), 5, false).cyl(CHROME, 0.014, 0.014, v3(-0.8, 1.12, -0.2), v3(-0.8, 1.08, -0.04), 5, false);
                 on(s.k, WHITE, 0.62, 0.86, 0.6, 0.86, 0.0, 0.0); s.k.rect_xy(DARK, 0.62, 1.1, 0.25, 0.62, 0.304);
                 s.k.bx(CHROME, 0.46, 0.025, 0.03, 0.86, 0.69, 0.32).bx(DARK, 0.56, 0.015, 0.52, 0.86, 0.868, 0.0);
                 for (x, z, r, h, c) in [(0.72, -0.1, 0.13, 0.17, 0xe5485d), (1.0, 0.1, 0.1, 0.11, 0x4c9fdd)] {
                     turn(s.k, plastic(c), v3(x, 0.875, z), &[(r, 0.0), (r, h), (r * 0.5, h + 0.03), (0.0, h + 0.04)], 10); s.k.bx(DARK, 0.05, 0.04, 0.05, x, 0.875 + h + 0.055, z);
                 }
-                s.k.rect_xy(TILES.tint(0xf7f1e4), -1.25, 1.25, 0.86, 1.5, -0.3);
-                s.k.bx(wood, 1.7, 0.03, 0.2, -0.3, 1.56, -0.2);
+                s.k.rect_xy(TILES.tint(0xf7f1e4), -1.25, 1.25, 0.86, 1.5, -0.3); s.k.bx(wood, 1.7, 0.03, 0.2, -0.3, 1.56, -0.2);
                 for x in row(1.6, 0.17) { let c = s.sweet(); turn(s.k, plastic(c), v3(x - 0.3, 1.575, -0.2), &[(0.045, 0.0), (0.05, 0.1), (0.0, 0.09)], 7); }
                 for (i, x) in [-0.9, -0.55, -0.2, 0.15].into_iter().enumerate() {
                     let r = 0.09 + 0.02 * (i % 2) as f32; let old = s.k.push(Mat4::from_translation(v3(x, 1.33, -0.27)) * Mat4::from_rotation_x(PI / 2.0));
                     turn(s.k, if i % 2 == 0 { DARK } else { GOLD }, Vec3::ZERO, &[(r, 0.0), (r * 0.9, 0.04), (0.0, 0.04)], 10); s.k.pop(old); s.k.bx(DARK, 0.02, 0.13, 0.015, x, 1.47, -0.27);
                 }
-                s.block(0.0, 0.0, 2.45, 0.62, 0.0, 0.87, true); });
+                s.block(0.0, 0.0, 2.45, 0.62, 0.0, 0.87, true);
+            });
             s.set(t, we + ea, 0.72, 0.7, true, |s| {
                 let m = mat(L_FLAT, 0xf6a9c6, 0.25, 0.0); on(s.k, m, 0.68, 1.7, 0.62, 0.0, 0.05, 0.0);
                 s.k.bx(DARK, 0.68, 0.012, 0.01, 0.0, 1.22, 0.311).bx(CHROME, 0.03, 0.26, 0.04, -0.26, 1.0, 0.33).bx(CHROME, 0.03, 0.16, 0.04, -0.26, 1.42, 0.33);
@@ -1850,14 +1868,9 @@ fn table_football(s: &mut Site) {
     k.quad(plastic(0x3fae52), v3(-0.63, 0.72, 0.35), v3(0.63, 0.72, 0.35), v3(0.63, 0.72, -0.35), v3(-0.63, 0.72, -0.35)); on(k, WHITE, 0.012, 0.002, 0.7, 0.0, 0.72, 0.0);
     for (x, z) in [(-0.58, -0.3), (0.58, -0.3), (0.58, 0.3), (-0.58, 0.3)] { on(k, m.shade(0.7), 0.07, 0.6, 0.07, x, 0.0, z); }
     for i in 0..6 {
-        let x = -0.5 + i as f32 * 0.2; let red = [true, true, false, true, false, false][i];
-        k.cyl(CHROME, 0.008, 0.008, v3(x, 0.86, -0.52), v3(x, 0.86, 0.52), 4, false).cyl(plastic(if red { 0xe5485d } else { 0xf6cd45 }), 0.02, 0.02, v3(x, 0.86, if red { 0.5 } else { -0.5 }),
-            v3(x, 0.86, if red { 0.64 } else { -0.64 }), 5, true);
-        let n = [1, 2, 3, 3, 2, 1][i];
-        for j in 0..n {
-            let z = (j as f32 + 0.5 - n as f32 * 0.5) * 0.24;
-            k.bx(plastic(if red { 0xe5485d } else { 0xf6cd45 }), 0.035, 0.11, 0.05, x, 0.82, z).bx(plastic(0xf7f1e4), 0.035, 0.035, 0.035, x, 0.895, z);
-        }
+        let x = -0.5 + i as f32 * 0.2; let (team, e) = if [0, 1, 3].contains(&i) { (plastic(0xe5485d), 1.0) } else { (plastic(0xf6cd45), -1.0) }; let n = [1, 2, 3, 3, 2, 1][i];
+        k.cyl(CHROME, 0.008, 0.008, v3(x, 0.86, -0.52), v3(x, 0.86, 0.52), 4, false).cyl(team, 0.02, 0.02, v3(x, 0.86, 0.5 * e), v3(x, 0.86, 0.64 * e), 5, true);
+        for j in 0..n { let z = (j as f32 + 0.5 - n as f32 * 0.5) * 0.24; k.bx(team, 0.035, 0.11, 0.05, x, 0.82, z).bx(plastic(0xf7f1e4), 0.035, 0.035, 0.035, x, 0.895, z); }
     }
     ball(k, WHITE, 0.07, 0.72, 0.1, 0.018); s.block(0.0, 0.0, 1.32, 0.76, 0.0, 0.9, true);
 }
@@ -1865,8 +1878,8 @@ fn sewing_machine(s: &mut Site, c: u32) {
     let k = &mut *s.k; let m = mat(L_FLAT, c, 0.18, 0.0); on(k, mat(L_WOOD, 0xa8744a, 0.0, 0.0), 1.1, 0.05, 0.5, 0.0, 0.7, 0.0);
     for x in [-0.45, 0.45] { for e in [-0.18, 0.18] { rod(k, DARK, 0.016, v3(x, 0.0, e), v3(x, 0.7, -e)); } k.bx(DARK, 0.04, 0.03, 0.44, x, 0.03, 0.0); } k.bx(DARK, 0.5, 0.02, 0.28, 0.0, 0.1, 0.05);
     let old = k.push(Mat4::from_translation(v3(0.38, 0.38, 0.0)) * Mat4::from_rotation_z(PI / 2.0)); turn(k, DARK, Vec3::ZERO, &[(0.17, -0.01), (0.19, 0.0), (0.17, 0.01)], 12); k.pop(old);
-    k.bx(m, 0.46, 0.05, 0.2, 0.0, 0.775, 0.0).bx(m, 0.09, 0.26, 0.1, 0.16, 0.92, 0.0).bx(m, 0.4, 0.09, 0.09, 0.0, 1.04, 0.0).bx(m, 0.08, 0.17, 0.09, -0.17, 1.0, 0.0).bx(CHROME, 0.012, 0.12, 0.012,
-        -0.17, 0.86, 0.0).bx(GOLD, 0.2, 0.02, 0.092, 0.02, 1.04, 0.0);
+    k.bx(m, 0.46, 0.05, 0.2, 0.0, 0.775, 0.0).bx(m, 0.09, 0.26, 0.1, 0.16, 0.92, 0.0).bx(m, 0.4, 0.09, 0.09, 0.0, 1.04, 0.0).bx(m, 0.08, 0.17, 0.09, -0.17, 1.0, 0.0);
+    k.bx(CHROME, 0.012, 0.12, 0.012, -0.17, 0.86, 0.0).bx(GOLD, 0.2, 0.02, 0.092, 0.02, 1.04, 0.0);
     k.cyl(CHROME, 0.06, 0.06, v3(0.21, 1.04, 0.0), v3(0.235, 1.04, 0.0), 9, true); turn(k, plastic(0xe5485d), v3(0.08, 1.085, 0.0), &[(0.022, 0.0), (0.022, 0.05), (0.0, 0.05)], 6);
     let c = cloth(s.sweet()); let k = &mut *s.k; k.quad(c, v3(-0.42, 0.753, 0.2), v3(-0.02, 0.753, 0.24), v3(-0.02, 0.805, -0.02), v3(-0.42, 0.805, -0.05));
     k.quad(c, v3(-0.42, 0.45, 0.3), v3(-0.05, 0.38, 0.3), v3(-0.02, 0.753, 0.252), v3(-0.42, 0.753, 0.252)); s.block(0.0, 0.0, 1.1, 0.5, 0.0, 0.75, true);
@@ -2085,9 +2098,8 @@ fn cascade(k: &mut Kit, rng: &mut Rng, strands: &[(f32, f32)], y: f32, colors: &
         let (swing, puff) = (rng.r(-0.12, 0.12), rng.r(0.8, 1.2)); let (hump, all) = (0.62, l + 0.62);
         let at = |t: f32| {
             let d = t * all;
-            if d < hump { let a = PI * d / hump; v3(x, y + 0.04 + 0.26 * a.sin() * puff, -0.12 - 0.32 * a.cos()) } else {
-                let u = (d - hump) / l.max(0.01); v3(x + swing * u, y + 0.04 - l * u, 0.2 - 0.1 * u + 0.1 * (u * PI).sin() * puff)
-            }
+            if d < hump { let a = PI * d / hump; return v3(x, y + 0.04 + 0.26 * a.sin() * puff, -0.12 - 0.32 * a.cos()); }
+            let u = (d - hump) / l.max(0.01); v3(x + swing * u, y + 0.04 - l * u, 0.2 - 0.1 * u + 0.1 * (u * PI).sin() * puff)
         };
         let n = (all / 0.36).ceil() as usize;
         for i in 0..n {
@@ -2104,15 +2116,18 @@ fn cascade(k: &mut Kit, rng: &mut Rng, strands: &[(f32, f32)], y: f32, colors: &
 }
 /// Ivy, up from the ground: a few stems that wander on the way, thick with leaves.
 fn ivy(k: &mut Kit, rng: &mut Rng, x: f32, y: f32, w: f32, h: f32) {
-    for i in 0..5 { let (mut p, mut a, top) = (v3(x + (i as f32 - 2.0) * w * 0.13, y, 0.05), (i as f32 - 2.0) * 0.24, y + h * rng.r(0.55, 1.0)); while p.y < top && (p.x - x).abs() < w * 0.5 {
-        a = (a + rng.r(-0.45, 0.45)).clamp(-0.8, 0.8); let q = p + v3(a.sin(), a.cos(), 0.0) * 0.32; let s = v3(a.cos(), -a.sin(), 0.0) * 0.15;
-        face(k, LEAF.tint(0x3f7a35).shade(0.6), [p - s, p + s, q + s, q - s], v3(0.0, 0.4, 1.0));
-        for _ in 0..3 {
-            let c = p.lerp(q, rng.f()) + v3(rng.r(-0.2, 0.2), rng.r(-0.1, 0.1), rng.r(0.02, 0.09)); let g = LEAF.tint(rng.pick(&[0x3f7a35, 0x4f8a3a, 0x67994a, 0x7aa545]));
-            let (e, n) = (rng.r(0.12, 0.2), v3(rng.r(-0.3, 0.3), 0.5, 1.0).normalize()); sprig(k, rng, g, c, e, 0.62, n);
+    for i in 0..5 {
+        let i = i as f32 - 2.0; let (mut p, mut a, top) = (v3(x + i * w * 0.13, y, 0.05), i * 0.24, y + h * rng.r(0.55, 1.0));
+        while p.y < top && (p.x - x).abs() < w * 0.5 {
+            a = (a + rng.r(-0.45, 0.45)).clamp(-0.8, 0.8); let q = p + v3(a.sin(), a.cos(), 0.0) * 0.32; let s = v3(a.cos(), -a.sin(), 0.0) * 0.15;
+            face(k, LEAF.tint(0x3f7a35).shade(0.6), [p - s, p + s, q + s, q - s], v3(0.0, 0.4, 1.0));
+            for _ in 0..3 {
+                let c = p.lerp(q, rng.f()) + v3(rng.r(-0.2, 0.2), rng.r(-0.1, 0.1), rng.r(0.02, 0.09)); let g = LEAF.tint(rng.pick(&[0x3f7a35, 0x4f8a3a, 0x67994a, 0x7aa545]));
+                let (e, n) = (rng.r(0.12, 0.2), v3(rng.r(-0.3, 0.3), 0.5, 1.0).normalize()); sprig(k, rng, g, c, e, 0.62, n);
+            }
+            p = q;
         }
-        p = q;
-    } }
+    }
 }
 /// Flowers over the edges of the roofs and green up the walls. Most of them go where there is much open ground to see them from.
 fn climbers(s: &mut Site) {
@@ -2133,10 +2148,12 @@ fn climbers(s: &mut Site) {
                 let x = f.x0 + 0.15 + w * i as f32 / c as f32; let free = f.busy.iter().filter(|b| x > b[0] - 0.12 && x < b[1] + 0.12).fold(most, |l, b| l.min(y1 - b[3]));
                 (x, free.min(most * (0.42 + 0.58 * (a + i as f32 * 0.42).sin().abs()) * s.rng.r(0.8, 1.0)))
             }).filter(|q| q.1 > 0.25).collect();
-            if strands.len() * 10 < c * 8 || strands.iter().map(|q| q.1).sum::<f32>() < c as f32 * 0.7 { continue; } for q in &strands { f.busy.push([q.0 - 0.14, q.0 + 0.14, y1 - q.1, y1]); }
+            if strands.len() * 10 < c * 8 || strands.iter().map(|q| q.1).sum::<f32>() < c as f32 * 0.7 { continue; }
+            for q in &strands { f.busy.push([q.0 - 0.14, q.0 + 0.14, y1 - q.1, y1]); }
             let hue = hues[s.rng.pick(&[0, 0, 0, 1, 1, 1, 2, 3])]; let old = s.k.push(xf); cascade(s.k, &mut s.rng, &strands, y1, hue); s.k.pop(old); put.push(p); n += 1;
-        } else if f.street && m < 22 { let x = f.x0 + (f.x1 - f.x0) * s.rng.r(0.3, 0.7);
-        if f.claim(x - 0.6, x + 0.6, g, (g + 2.6).min(y1)) { let y0 = f.g0.min(f.g1); let old = s.k.push(xf); ivy(s.k, &mut s.rng, x, y0, 1.5, (y1 - g).min(3.4)); s.k.pop(old); put.push(p); m += 1; }
+        } else if f.street && m < 22 {
+            let x = f.x0 + (f.x1 - f.x0) * s.rng.r(0.3, 0.7); if !f.claim(x - 0.6, x + 0.6, g, (g + 2.6).min(y1)) { continue; }
+            let y0 = f.g0.min(f.g1); let old = s.k.push(xf); ivy(s.k, &mut s.rng, x, y0, 1.5, (y1 - g).min(3.4)); s.k.pop(old); put.push(p); m += 1;
         }
     }
 }
@@ -2151,8 +2168,7 @@ fn kites(s: &mut Site, tops: &[Top]) {
     }
     for p in from {
         let (l, up, turned) = (s.rng.r(30.0, 50.0), s.rng.r(0.72, 1.0), s.rng.r(-0.35, 0.35)); let d = Mat4::from_rotation_y(turned).transform_vector3(wind); let hand = p + Vec3::Y * 1.2;
-        let c = hand + (d * up.cos() + Vec3::Y * up.sin()) * l;
- let at = |t: f32| hand.lerp(c, t) - Vec3::Y * l * 0.1 * 4.0 * t * (1.0 - t); let line = plastic(0xf4f0e6);
+        let c = hand + (d * up.cos() + Vec3::Y * up.sin()) * l; let at = |t: f32| hand.lerp(c, t) - Vec3::Y * l * 0.4 * t * (1.0 - t); let line = plastic(0xf4f0e6);
         for i in 0..9 { s.k.cyl(line, 0.012, 0.012, at(i as f32 / 9.0), at((i + 1) as f32 / 9.0), 3, false); }
         let i = s.rng.below(6); let bold = [0xd8203a, 0x1f6fd0, 0xf2b400, 0x189a58, 0x7a34b8, 0xe0287e]; let (m, w) = (cloth(bold[i]), cloth(bold[(i + 1 + s.rng.below(5)) % 6]));
         let r = s.rng.r(1.4, 1.8); let x = d.cross(Vec3::Y).normalize() * r; let y = (Vec3::Y + d * 0.75).normalize() * r; let n = v3(0.25, 0.7, 0.6);
