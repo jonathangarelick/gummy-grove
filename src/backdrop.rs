@@ -98,7 +98,7 @@ fn crowd(x: f32, z: f32) -> f32 {
     let n = noise(x * 0.024, z * 0.024) * 0.6 + noise(x * 0.07 + 9.0, z * 0.07) * 0.4 - 0.5;
     let built = CROWDS.iter().map(|c| sstep(1.1, 0.5, v2(x - c[0], z - c[1]).length() / c[2] + n * 1.3)).fold(sstep(125.0, 30.0, beyond(x, z) + n * 150.0), f32::max);
     let high = HILLS.iter().map(|h| (1.0 - ((x - h[0]).powi(2) + (z - h[1]).powi(2)) / (h[2] * h[2])).max(0.0).powi(2)).fold(0.0, f32::max); // 1 on a summit
-    built * sstep(0.74, 0.5, high + n * 0.75) * (1.0 - scar(x, z))
+    built * sstep(0.66, 0.42, high + n * 0.75) * (1.0 - scar(x, z))
 }
 
 // ───────────────────────── the hills ─────────────────────────
@@ -107,13 +107,13 @@ fn ground(t: &Town, k: &mut Kit) {
     let rim: Vec<Vec2> = (0..=4 * N).map(|c| { let n = c % N; match c / N % 4 { 0 => t.p(n, 0), 1 => t.p(N, n), 2 => t.p(N - n, N), _ => t.p(0, N - n) } }).collect();
     let rings = 42;
     skin(k, rim.len(), rings, |i, j| {
-        let e = rim[i]; let r0 = e.length(); let r = match j { 0 => r0 - 3.0, 1 => r0, _ => r0 + (680.0 - r0) * ((j - 1) as f32 / (rings - 2) as f32).powf(1.45) };
+        let e = rim[i]; let r0 = e.length(); let r = match j { 0 => r0 - 0.4, 1 => r0, _ => r0 + (680.0 - r0) * ((j - 1) as f32 / (rings - 2) as f32).powf(1.45) };
         let p = e * (r / r0); let (x, z) = (p.x, p.y); let (y, s) = (land(x, z), inland(x, z)); let n = noise(x * 0.09, z * 0.09);
         let steep = (land(x + 2.0, z) - y).hypot(land(x, z + 2.0) - y) * 0.5;
         let m = if y < -0.2 || sandy(x, z) && s < 17.0 { SHORE.shade(if y < 0.1 { 0.7 } else { 0.92 + n * 0.1 }) }
-            else if s < 9.0 || steep > 0.78 + n * 0.2 || scar(x, z) > 0.4 { ROCK.shade(0.7 + n * 0.45) }
+            else if s < 9.0 || steep > 1.0 + n * 0.3 || scar(x, z) > 0.4 { ROCK.shade(0.7 + n * 0.45) }
             else if crowd(x, z) > 0.42 { EARTH.shade(0.7 + n * 0.45) } else { WOODS.shade(0.6 + n * 0.5) };
-        (v3(x, if j == 0 { y - 2.4 } else { y - 0.05 }, z), p, m)
+        (v3(x, if j == 0 { y - 5.0 } else { y - 0.05 }, z), p, m)
     });
 }
 /// The hill behind the town: a road that winds up to a clearing, and the great bear on its pedestal.
@@ -204,7 +204,7 @@ fn favela(t: &Town, rng: &mut Rng, k: &mut Kit, taken: &mut Taken) {
                 let (w, d) = (rng.r(4.4, 7.6), rng.r(4.9, 6.3)); let w = if room - w < 3.4 { room.min(8.0) } else { w }; let half = (w * 0.5 + if rng.chance(0.2) { rng.r(0.5, 1.6) } else { 0.06 }) / ring; a += half; let dir = v2(a.sin(), a.cos()); let p = c + dir * ring; a += half;
                 if beyond(p.x, p.y) < 0.5 || inland(p.x, p.y) < if sandy(p.x, p.y) { 27.0 } else { 9.0 } || near(p) != h || crowd(p.x, p.y) < 0.5 + rng.r(-0.14, 0.14) { continue; }
                 let side = v2(dir.y, -dir.x); let q = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(i, j)| p + side * (w * 0.5 * i) + dir * (d * 0.5 * j));
-                if beyond(p.x, p.y) < 12.0 && q.iter().any(|q| t.find(q.x, q.y).is_some()) || !taken.free(p.x, p.y, 1.0) { continue; }
+                if beyond(p.x, p.y) < 12.0 && q.iter().any(|q| { let q = p + (*q - p) * 1.25; t.find(q.x, q.y).is_some() }) || !taken.free(p.x, p.y, 1.0) { continue; }
                 let (hi, lo) = q.iter().map(|q| land(q.x, q.y)).fold((f32::MIN, f32::MAX), |m, y| (m.0.max(y), m.1.min(y)));
                 let f = Mat4::from_cols(v3(side.x, 0.0, side.y).extend(0.0), Vec3::Y.extend(0.0), v3(dir.x, 0.0, dir.y).extend(0.0), v3(p.x, hi, p.y).extend(1.0));
                 stack(k, rng, &mut last, f, w, d, hi - lo, beyond(p.x, p.y) < 55.0); taken.take(p.x, p.y, 2.0);
@@ -215,8 +215,9 @@ fn favela(t: &Town, rng: &mut Rng, k: &mut Kit, taken: &mut Taken) {
 }
 
 /// A morro of bare granite: one face too steep to climb, a longer back, ribs, ledges with a little green on them, and dark streaks where the rain runs down.
+/// What nobody in the town can see of it is left out.
 fn morro(rng: &mut Rng, k: &mut Kit, c: Vec3, r: f32, h: f32, face: f32) {
-    let (w, n, s) = ((r * 0.34) as usize + 24, 19, rng.r(0.0, 90.0));
+    let (w, n, s, seen) = ((r * 0.23) as usize + 17, 19, rng.r(0.0, 90.0), (-c.x).atan2(-c.z) - face);
     let shape = |a: f32, t: f32| {
         let (f, u, v) = (0.5 + 0.5 * a.cos(), a.sin() * 1.9 + s, a.cos() * 1.9 + s);
         let ribs = 0.78 + 0.3 * noise(u, v + t) + 0.2 * noise(u * 2.3 + 5.0, v * 2.3 + t * 1.4) + 0.12 * (noise(u * 6.1, v * 6.1 + t * 2.0) - 0.5);
@@ -224,13 +225,13 @@ fn morro(rng: &mut Rng, k: &mut Kit, c: Vec3, r: f32, h: f32, face: f32) {
     };
     let flat = |a: f32, t: f32| { let p = shape(a, t); (shape(a + 0.06, t) - p).cross(shape(a, t + 0.02) - p).normalize_or_zero().y };
     skin(k, w, n, |i, j| {
-        let (a, t) = ((i as f32 / (w - 1) as f32 * 2.0 - 1.0) * PI, (j as f32 / (n - 1) as f32 * PI / 2.0).sin()); let (p, d) = (shape(a, t), a * r);
+        let (a, t) = (seen + (i as f32 / (w - 1) as f32 * 2.0 - 1.0) * 2.1, (j as f32 / (n - 1) as f32 * PI / 2.0).sin()); let (p, d) = (shape(a, t), a * r);
         let wet = sstep(0.5, 0.72, noise(d * 0.09 + noise(d * 0.03, t + s) * 3.0, t * 1.3)) * 0.5 + sstep(0.55, 0.8, noise(d * 0.27 + 40.0, t * 2.7)) * 0.3; let rust = noise(d * 0.05 + 9.0, t * 4.0 + s);
         let m = if flat(a, t.min(0.97)) + (noise(d * 0.2, t * 9.0) - 0.5) * 0.3 > 0.72 { WOODS.shade(0.6 + 0.35 * rust) } else { ROCK.tint(if rust > 0.6 { 0xd8c0c0 } else { 0xc6c8e8 }).shade(1.08 - wet - 0.18 * (1.0 - t)) };
         (p, v2(d, p.y), m)
     });
-    for n in 0..r as i32 {
-        let (a, t) = (rng.r(-PI, PI), if n % 3 == 0 { rng.r(0.0, 0.06) } else { rng.r(0.1, 1.0).sqrt() }); if n % 3 > 0 && flat(a, t.min(0.97)) < 0.5 { continue; }
+    for n in 0..(r * 0.7) as i32 {
+        let (a, t) = (seen + rng.r(-2.0, 2.0), if n % 3 == 0 { rng.r(0.0, 0.06) } else { rng.r(0.1, 1.0).sqrt() }); if n % 3 > 0 && flat(a, t.min(0.97)) < 0.5 { continue; }
         let (q, c) = (rng.r(2.0, 4.8), rng.pick(&GREENS)); lump(k, rng, Mat { tile: 0.2, ..LEAF.tint(c) }, shape(a, t), v3(q, q * 0.8, q), 6, false);
     }
 }
@@ -246,7 +247,7 @@ fn palm(k: &mut Kit, rng: &mut Rng, p: Vec3, h: f32, fine: bool) {
     let (a, lean) = (rng.r(0.0, TAU), h * rng.r(0.04, 0.2)); let at = |t: f32| p + v3(a.sin() * lean * t * t, h * t, a.cos() * lean * t * t);
     let (n, sides, count) = if fine { (8, 7, 15) } else { (2, 4, 8) }; let thick = |t: f32| 0.13 + 0.07 * (1.0 - t) + 0.12 * (1.0 - t).powi(6);
     for i in 0..n { let (s, e) = (i as f32 / n as f32, (i + 1) as f32 / n as f32); k.cyl(BARK, thick(s), thick(e) * 0.94, at(s), at(e), sides, false); }
-    let top = at(1.0); if fine { for i in 0..3 { let a = a + i as f32 * 2.1; k.ellipsoid(paint(0x7a5a34), v3(0.13, 0.16, 0.13), top + v3(a.sin() * 0.2, -0.22, a.cos() * 0.2), 6, false); } }
+    let top = at(1.0); if fine { for i in 0..3 { let a = a + i as f32 * 2.1; k.ellipsoid(gloss(0x7a5a34), v3(0.13, 0.16, 0.13), top + v3(a.sin() * 0.2, -0.22, a.cos() * 0.2), 6, false); } }
     for i in 0..count {
         let (b, up, l) = (i as f32 * 2.4 + rng.r(-0.2, 0.2), 1.05 - 1.35 * i as f32 / count as f32 + rng.r(-0.1, 0.1), rng.r(2.7, 3.5)); let c = rng.pick(&[0x6f9a3c, 0x86ac48, 0x5a8a38]); let m = mat(L_FLAT, c, 0.55, 0.0).shade(rng.r(0.85, 1.1));
         let d = v3(b.sin(), 0.0, b.cos()); let side = v3(d.z, 0.0, -d.x); let rib = |t: f32| top + d * (l * t * (1.0 - 0.22 * t)) + Vec3::Y * (l * t * (up - t * (0.75 + 0.35 * up)));
@@ -272,12 +273,17 @@ fn jungle(rng: &mut Rng, k: &mut Kit, taken: &mut Taken) {
         while a < TAU {
             let (b, r) = (a + rng.r(-0.45, 0.45) * step / ring, ring + rng.r(-0.45, 0.45) * step); a += step / ring; let (x, z) = (b.sin() * r, b.cos() * r);
             if beyond(x, z) < 3.0 || inland(x, z) < 15.0 || rng.f() < (crowd(x, z) * 1.6 - 0.35).min(0.74) || scar(x, z) > 0.3 && rng.chance(0.9) || !taken.free(x, z, 1.0) { continue; }
-            let y = land(x, z); let down = -v2(land(x + 3.0, z) - y, land(x, z + 3.0) - y); if down.dot(v2(-x, -z)) < -0.12 * r { continue; }
+            let y = land(x, z); let up = v2(land(x + 3.0, z) - y, land(x, z + 3.0) - y) / 3.0; if up.dot(v2(x, z)) < -0.04 * r { continue; } // nobody ever sees the far side of a hill
+            let crown = |k: &mut Kit, rng: &mut Rng, m: Mat, at: Vec2, r: Vec3| { // it leans a little with the slope, so that its lower edge does not stick out
+                let old = k.push(Mat4::from_cols(v3(1.0, up.x * 0.5, 0.0).extend(0.0), Vec3::Y.extend(0.0), v3(0.0, up.y * 0.5, 1.0).extend(0.0), v3(at.x, land(at.x, at.y) + r.x * 0.2, at.y).extend(1.0))); lump(k, rng, m, Vec3::ZERO, r, 6, false); k.pop(old);
+            };
             let q = step * rng.r(0.42, 0.72); let c = if rng.chance(0.035) { rng.pick(&BLOOM) } else { rng.pick(&GREENS) }; let m = Mat { tile: 0.2, ..LEAF.tint(c) };
-            if crowd(x, z) > 0.5 && rng.chance(0.6) { let q = rng.r(1.0, 2.2); lump(k, rng, m, v3(x, y + q * 0.3, z), v3(q, q * 0.8, q), 6, false); }
+            if crowd(x, z) > 0.5 && rng.chance(0.6) { let q = rng.r(1.0, 2.2); crown(k, rng, m, v2(x, z), v3(q, q * 0.8, q)); }
             else if r < 330.0 && rng.chance(0.08) { let h = rng.r(9.0, 15.0); palm(k, rng, v3(x, y - 0.3, z), h, false); }
             else if beyond(x, z) < 60.0 { let h = rng.r(5.5, 9.0); tree(k, rng, v3(x, y, z), h, m); }
-            else { let size = v3(q, q * rng.r(0.7, 1.05), q * rng.r(0.85, 1.15)); lump(k, rng, m, v3(x, y + q * 0.3, z), size, 6, false); }
+            else { // twice as many where it is steep, or the rock would show between them
+                let n = if up.length() > 0.62 { 2 } else { 1 }; for i in 0..n { let size = v3(q, q * rng.r(0.7, 1.05), q * rng.r(0.85, 1.15)); let (shift, tone) = (up.normalize_or_zero() * step * (i as f32 - (n - 1) as f32 * 0.5) * 0.5, rng.r(0.9, 1.1)); crown(k, rng, m.shade(tone), v2(x, z) + shift, size); }
+            }
         }
         ring += step * 0.9;
     }
@@ -397,7 +403,9 @@ fn horizon(rng: &mut Rng, k: &mut Kit) {
     skin(k, 36, 5, |i, j| { let x = 190.0 - i as f32 * 14.0; let n = noise(x * 0.02, j as f32); let (z, y) = [(604.0, -2.0), (612.0, 1.0), (640.0, 3.0), (690.0, 9.0), (760.0, 30.0)][j]; (v3(x, y * (0.6 + 0.8 * n), z + n * 16.0 + x * 0.05), v2(x, z), if j < 2 { SHORE } else { WOODS.shade(0.8) }) });
     for _ in 0..100 {
         let u = rng.r(-1.0, 1.0); let (x, z, w, d) = (-80.0 + u * 210.0, 626.0 + rng.r(0.0, 60.0), rng.r(4.5, 9.5), rng.r(4.5, 8.0)); let h = 3.0 * (3.0 + 20.0 * rng.f().powi(2) * (1.2 - u * u)).floor();
-        let m = mat(L_HILL, rng.pick(&[0xfbf0dc, 0xf4c8d2, 0xcfe6ee, 0xf7e2b0, 0xdcd0ec, 0xffffff, 0xc8e4d4]), 0.0, 0.0); block(k, rng, m, m.shade(0.9), (x - w, x + w), (0.0, h), (z - d, z + d));
+        let m = gloss(rng.pick(&[0xfbf0dc, 0xf4c8d2, 0xcfe6ee, 0xf7e2b0, 0xdcd0ec, 0xffffff, 0xc8e4d4])); block(k, rng, m, m.shade(0.9), (x - w, x + w), (0.0, h), (z - d, z + d));
+        let mut glass = |x0: f32, x1: f32, y0: f32, y1: f32| { let lit = (rng.f() * 1.6 - 0.7).max(0.0); k.quad(gloss(0x86a0b4).night(lit), v3(x1, y0, z - d - 0.2), v3(x0, y0, z - d - 0.2), v3(x0, y1, z - d - 0.2), v3(x1, y1, z - d - 0.2)); };
+        if h > 26.0 { for q in [-0.56, 0.0, 0.56] { glass(x + w * (q - 0.17), x + w * (q + 0.17), 3.0, h - 2.4); } } else { for f in 0..(h / 6.0) as i32 { glass(x - w * 0.86, x + w * 0.86, f as f32 * 6.0 + 2.2, f as f32 * 6.0 + 4.6); } }
     }
     let hub = v3(66.0, 34.0, 622.0); let on = |i: u32, r: f32| { let a = i as f32 / 20.0 * TAU; hub + v3(a.cos() * r, a.sin() * r, 0.0) };
     for i in 0..20 { k.cyl(gloss(0xf58fb4), 0.9, 0.9, on(i, 27.0), on(i + 1, 27.0), 4, false); if i % 2 == 0 { k.cyl(gloss(0xfff6e4), 0.4, 0.4, hub, on(i, 27.0), 3, false); let p = on(i, 29.0); k.bx(gloss(SWEETS[i as usize / 2 % 7]).night(0.6), 3.6, 3.6, 3.0, p.x, p.y, p.z); } }
