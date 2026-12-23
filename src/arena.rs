@@ -205,7 +205,7 @@ impl Bench<'_> {
             for (z, e) in [(1.93, 0.1), (-1.88, -0.1)] { pipe(&mut self.k, &[v3(0.0, 0.42, z), v3(s * 0.5, 0.42, z - e * 0.3), v3(s * 0.74, 0.42, z - e * 1.6)], 0.045, 6, 0.0, all(CHROME)); }
         }
         self.k.bx(FRAME, 0.34, 0.12, 0.02, 0.0, 0.5, 1.95).bx(FRAME, 0.34, 0.12, 0.02, 0.0, 0.62, -1.78);
-        self.boxy(0.0, -0.1, 0.74, 1.85, 0.0, 0.88, true); self.boxy(0.0, -0.3, 0.58, 0.95, 0.0, 1.44, true);
+        self.boxy(0.0, 0.0, 0.74, 1.86, 0.0, 0.62, true); self.boxy(0.0, -0.05, 0.6, 1.62, 0.0, 0.92, true); self.boxy(0.0, -0.32, 0.54, 0.86, 0.0, 1.42, true);
     }
     /// The boxy saloon that replaced it.
     fn saloon(&mut self, hex: u32) {
@@ -233,7 +233,8 @@ impl Bench<'_> {
         let (m, top) = (enamel(hex), enamel(0xf1e9d6)); let slope = |y: f32| (y - 1.05).max(0.0) * 0.32;
         let half = [(0.0, 0.34), (0.8, 0.34), (0.86, 0.42), (0.88, 0.98), (0.88, 1.08), (0.84, 1.66), (0.77, 1.84), (0.58, 1.93), (0.0, 1.97)];
         let line: Vec<(f32, f32)> = half.into_iter().chain(half[1..8].iter().rev().map(|&(x, y)| (-x, y))).chain([half[0]]).collect(); let last = line.len() - 2;
-        let rows = [(-2.1, 0.0, -0.4), (-2.1, 0.8, -0.4), (-2.03, 0.94, -0.4), (-1.86, 1.0, -0.2), (1.7, 1.0, 0.4), (1.96, 0.95, 1.0), (2.08, 0.84, 1.0), (2.08, 0.0, 1.0)].map(|(z, s, f)| line.iter().map(|&(x, y)| v3(x * s, y, z - slope(y) * f)).collect::<Vec<_>>());
+        let rows = [(-2.1, 0.0, -0.4), (-2.1, 0.8, -0.4), (-2.03, 0.94, -0.4), (-1.86, 1.0, -0.2), (1.7, 1.0, 0.4), (1.96, 0.95, 1.0), (2.08, 0.84, 1.0), (2.08, 0.0, 1.0)]
+            .map(|(z, s, f)| line.iter().map(|&(x, y)| v3(x * s, y, z - slope(y) * f)).collect::<Vec<_>>());
         let k = &mut self.k; skin(k, &rows, true, |_, c| { let c = c.min(last - c); if c < 1 { DARK } else if c < 4 { m } else { top } });
         for s in [-1.0f32, 1.0] {
             let pane = |k: &mut Kit, m: Mat, z0: f32, z1: f32, y0: f32, y1: f32, o: f32| {
@@ -262,11 +263,11 @@ impl Bench<'_> {
             b.k.rect_xy(mat(L_FLAT, 0x4a2c18, 0.8, 0.0).night(0.45), -1.2, 1.2, 1.08, 1.74, 0.012); b.k.bx(PLANK, 2.5, 0.05, 0.42, 0.0, 1.06, 0.2).bx(PLANK, 2.4, 0.03, 0.14, 0.0, 1.42, 0.08);
             for i in 0..11 { let c = b.rng.pick(&SWEET); b.nest(at3(-1.08 + i as f32 * 0.216, 1.435, 0.09), |b| jar(&mut b.k, 0.07, 0.19, c)); }
             for i in 0..4 { let what = b.rng.below(7); b.nest(at3(-0.9 + i as f32 * 0.6, 1.085, 0.22), |b| b.heap(what, 0.5, 0.3)); }
-            awning(&mut b.k, 2.5, v3(0.0, 1.78, 0.02), v3(0.0, 2.02, 1.05), 0xe8364f, 0.0);
-            let sign = b.at.signs[2]; b.k.bx(DARK, 2.24, 0.46, 0.06, 0.0, 2.42, -0.1); for x in [-0.9, 0.9] { b.k.cyl(DARK, 0.02, 0.02, v3(x, 1.8, -0.35), v3(x, 2.4, -0.13), 4, false); }
-            decal(&mut b.dk, sign, 0.0, 2.42, -0.062, 2.2, 0.42, 0xffffff, 1.0, 0.0, 0.5); b.lamp(0.0, 1.9, 0.9, Lamp::WARM * 0.6);
+            awning(&mut b.k, 2.5, v3(0.0, 1.8, 0.02), v3(0.0, 2.2, 1.0), 0xe8364f, 0.0); b.boxy(0.0, 0.2, 1.25, 0.21, 0.9, 1.1, false);
+            let sign = b.at.signs[2]; b.k.bx(DARK, 2.24, 0.46, 0.06, 0.0, 2.68, -0.1); for x in [-0.9, 0.9] { b.k.cyl(DARK, 0.02, 0.02, v3(x, 1.8, -0.35), v3(x, 2.66, -0.13), 4, false); }
+            decal(&mut b.dk, sign, 0.0, 2.68, -0.062, 2.2, 0.42, 0xffffff, 1.0, 0.0, 0.5); b.lamp(0.0, 1.9, 0.9, Lamp::WARM * 0.6);
         }); } else { self.wear(0.88, 1.7); }
-        self.boxy(0.0, 0.0, 0.88, 2.12, 0.0, 1.95, true);
+        self.boxy(0.0, 0.0, 0.88, 2.12, 0.0, 1.6, true); self.boxy(0.0, 0.0, 0.74, 1.9, 0.0, 1.94, true);
     }
     /// A pickup and whatever it is delivering today.
     fn pickup(&mut self, hex: u32) {
@@ -285,7 +286,8 @@ impl Bench<'_> {
             let mut v = [(-0.08, 1.02), (0.9, 1.02), (0.6, 1.48), (-0.04, 1.48)].map(|(z, y)| v3(s * 0.737, y, z)); if s > 0.0 { v.reverse(); } k.quad(GLASS, v[0], v[1], v[2], v[3]);
         }
         for s in [-1.0, 1.0] { self.headlight(s * 0.64, 0.72, 2.22, 0.12, 0.0); for z in [-1.35, 1.4] { self.wheel(s * 0.74, z, 0.34); } }
-        match self.rng.below(3) {
+        let (what, load) = self.rng.pick(&[(0, 1.2), (1, 1.42), (2, 1.24)]); if what == 1 { self.boxy(0.05, -1.1, 0.5, 0.26, 1.4, 1.9, false); }
+        match what {
             0 => for i in 0..7 {
                 let (x, z, y, a) = ([-0.36, 0.36][i % 2], -0.62 - (i / 2 % 3) as f32 * 0.6, if i < 6 { 0.79 } else { 1.06 }, self.rng.r(-0.15, 0.15));
                 self.nest(at3(x, y, z) * ry(a), |b| b.sack(0.68, 0.3, 0.52));
@@ -297,7 +299,7 @@ impl Bench<'_> {
                 self.nest(at3(x, y, z), |b| b.tray(what, 0.68, 0.34, 0.56));
             },
         }
-        self.wear(0.83, 1.9); self.boxy(0.0, 0.0, 0.83, 2.24, 0.0, 0.98, true); self.boxy(0.0, 0.42, 0.72, 0.6, 0.0, 1.56, true); self.boxy(0.0, -1.2, 0.72, 0.96, 0.6, 1.2, true);
+        self.wear(0.83, 1.9); self.boxy(0.0, 0.0, 0.83, 2.24, 0.0, 0.98, true); self.boxy(0.0, 0.42, 0.72, 0.6, 0.0, 1.56, true); self.boxy(0.0, -1.2, 0.72, 0.96, 0.6, load, true);
     }
     fn a_car(&mut self) { let (c, s, round) = (self.faded(), self.rng.sign(), self.rng.chance(0.55)); self.nest(ry(s * PI / 2.0), |b| if round { b.beetle(c) } else { b.saloon(c) }); }
     fn a_van(&mut self) { let (c, s) = (self.faded(), self.rng.sign()); self.nest(ry(s * PI / 2.0), |b| b.van(c, false)); }
@@ -361,7 +363,8 @@ impl Bench<'_> {
             _ => { // round things, stacked the way they always are
                 let (nx, nz, s) = ((w / (2.0 * r)) as i32, (d / (2.0 * r)) as i32, if what == 2 { v3(1.0, 0.72, 1.3) } else { Vec3::ONE });
                 for l in 0..3 { let (a, b) = (nx - l * 2, nz - l); for i in 0..a.max(0) * b.max(0) {
-                    let p = v3(((i % a) as f32 - (a - 1) as f32 * 0.5) * w / nx as f32, 0.02 + r * (0.6 + l as f32 * 1.35), ((i / a) as f32 - (b - 1) as f32 * 0.5) * d / nz as f32) + v3(rng.r(-0.1, 0.1), 0.0, rng.r(-0.1, 0.1)) * r;
+                    let p = v3(((i % a) as f32 - (a - 1) as f32 * 0.5) * w / nx as f32, 0.02 + r * (0.6 + l as f32 * 1.35), ((i / a) as f32 - (b - 1) as f32 * 0.5) * d / nz as f32);
+                    let p = p + v3(rng.r(-0.1, 0.1), 0.0, rng.r(-0.1, 0.1)) * r;
                     let m = match what {
                         1 => mat(L_FLAT, 0xf08a1c, 0.42, 0.0), 7 => mat(L_FLAT, 0x4a2614, 0.5, 0.0), 8 => mat(L_FLAT, rng.pick(&[0xd9422a, 0xe8a02c, 0xc23a30]), 0.3, 0.0),
                         _ => boiled(rng.pick(&SWEET))
@@ -382,8 +385,8 @@ impl Bench<'_> {
     fn a_pile(&mut self) { self.pile(false) }
     fn a_tower(&mut self) { self.pile(true) }
     fn a_drum(&mut self, m: Mat) {
-        let r = 0.29;
-        turn(&mut self.k, &[(r, 0.0), (r, 0.28), (r + 0.02, 0.3), (r, 0.32), (r, 0.57), (r + 0.02, 0.59), (r, 0.61), (r + 0.01, 0.89), (r - 0.02, 0.89), (r - 0.02, 0.86), (0.0, 0.86)], 12, 0.0, all(m));
+        let line = [(0.29, 0.0), (0.29, 0.28), (0.31, 0.3), (0.29, 0.32), (0.29, 0.57), (0.31, 0.59), (0.29, 0.61), (0.3, 0.89), (0.27, 0.89), (0.27, 0.86), (0.0, 0.86)];
+        turn(&mut self.k, &line, 12, 0.0, all(m));
     }
     /// Drums that held syrup, a second one on top.
     fn drums(&mut self) {
@@ -407,7 +410,7 @@ impl Bench<'_> {
             let (x, z) = ((i % 4) as f32 * 0.64 - 0.96, if i < 4 { 0.37 } else { -0.12 }); let what = [0, 6, 5, 7, 1, 3, 4, 8, 2, 9][(first + i % 4 + i / 4 * 2) % 10];
             self.nest(at3(x, 0.96 - (z - 0.1) * 0.2, z) * rx(0.2), |b| b.tray(what, 0.61, 0.13, 0.46)); if i < 4 { self.k.bxr(FRAME, 0.15, 0.1, 0.01, x + 0.14, 1.06, 0.64, -0.2, 0.0, 0.05); }
         }
-        self.bulbs(v3(-1.32, 2.2, 0.66), v3(1.32, 2.2, 0.66), 0.12, 5); self.lamp(0.0, 1.9, 0.9, Lamp::WARM * 0.7); self.boxy(0.0, 0.02, 1.36, 0.6, 0.0, 1.02, false);
+        self.bulbs(v3(-1.32, 2.2, 0.66), v3(1.32, 2.2, 0.66), 0.12, 5); self.lamp(0.0, 1.9, 0.9, Lamp::WARM * 0.7); self.boxy(0.0, 0.02, 1.36, 0.6, 0.0, 1.12, false);
     }
     /// A string of bulbs from one place to another.
     fn bulbs(&mut self, a: Vec3, b: Vec3, sag: f32, n: usize) {
@@ -429,7 +432,7 @@ impl Bench<'_> {
             let u = v3(cos, 0.0, -sin) * s; let n = v3((b.1 - a.1) * sin, a.0 - b.0, (b.1 - a.1) * cos).normalize_or_zero(); let (p, w) = (v3(q * sin, y, q * cos) + n * 0.006, n.cross(u));
             self.k.quad(mat(L_FLAT, 0xffffff, 0.25, 0.0), p + u, p + w, p - u, p - w);
         }
-        for (a, b) in [(0.97, 0.5), (0.78, 0.78), (0.48, 0.96)] { self.disc(0.0, 0.0, r * a, 0.0, h * b, true); }
+        for (a, b) in [(0.98, 0.38), (0.9, 0.56), (0.74, 0.76), (0.48, 0.94)] { self.disc(0.0, 0.0, r * a, 0.0, h * b, true); }
     }
     fn gumdrops(&mut self) {
         let c = self.rng.below(7); let a = self.rng.r(0.0, 0.4); self.gumdrop(0.82, 1.22, SWEET[c]); self.nest(ry(a) * at3(1.52, 0.0, 0.1), |b| b.gumdrop(0.62, 0.92, SWEET[(c + 2) % 7]));
@@ -450,7 +453,7 @@ impl Bench<'_> {
         for (i, (x, z, t, r, h)) in [(0.0, 0.0, 0.03, 0.62, 2.35), (-0.14, 0.06, 0.42, 0.44, 1.55), (0.15, 0.05, -0.36, 0.48, 1.85)].into_iter().enumerate() {
             let a = self.rng.r(-0.3, 0.3); self.nest(at3(x, 0.12, z) * rz(t) * ry(a), |b| lolly(&mut b.k, r, h, [SWEET[(o + i * 3) % 7], SWEET[(o + i * 3 + 2) % 7]]));
         }
-        self.disc(0.0, 0.0, 0.48, 0.0, 0.26, true); self.boxy(0.0, 0.0, 0.5, 0.1, 1.95, 3.05, false);
+        self.disc(0.0, 0.0, 0.48, 0.0, 0.26, true); for (x, y, r) in [(0.0, 2.47, 0.56), (-0.77, 1.53, 0.4), (0.8, 1.85, 0.44)] { self.boxy(x, 0.05, r, 0.08, y - r, y + r, false); }
     }
     /// A barrel of boiled sugar with a twist of stripes.
     fn keg(&mut self, hex: u32) {
@@ -466,7 +469,7 @@ impl Bench<'_> {
         self.nest(at3(1.02, 0.45, 0.95) * ry(0.5) * rx(PI / 2.0), |b| {
             b.keg(c(2)); b.nest(at3(0.0, 0.05, 0.0) * rx(PI), |b| b.heap(0, 0.5, 0.5)); b.k.cyl(soft(0x3a2030), 0.35, 0.35, v3(0.0, 0.9, 0.0), v3(0.0, 0.92, 0.0), 10, true);
         });
-        self.nest(at3(1.02, 0.0, 0.95) * ry(0.5), |b| b.boxy(0.0, 0.53, 0.4, 0.5, 0.0, 0.86, true));
+        self.nest(at3(1.02, 0.0, 0.95) * ry(0.5), |b| { b.boxy(0.0, 0.53, 0.42, 0.5, 0.0, 0.62, true); b.boxy(0.0, 0.53, 0.28, 0.5, 0.0, 0.86, true); });
         for _ in 0..20 { let (x, z, c) = (self.rng.r(1.0, 2.0), self.rng.r(1.95, 2.6), self.rng.pick(&SWEET)); bead(&mut self.k, boiled(c), Vec3::splat(0.066), v3(x, 0.04, z)); }
     }
     /// A sweet jar as tall as a person. Only the gleam of the glass is drawn, so the sweets show through.
@@ -526,8 +529,8 @@ impl Bench<'_> {
     }
     /// Two sweets in their papers, as big as a cow.
     fn wrappers(&mut self) {
-        let c = self.rng.below(7); self.nest(at3(0.0, 0.52, 0.0), |b| wrapped(&mut b.k, 0.52, 0.5, SWEET[c], 20)); self.boxy(0.0, 0.0, 0.72, 0.42, 0.0, 0.98, true);
-        self.boxy(0.0, 0.0, 1.05, 0.28, 0.2, 0.8, false);
+        let c = self.rng.below(7); self.nest(at3(0.0, 0.52, 0.0), |b| wrapped(&mut b.k, 0.52, 0.5, SWEET[c], 20)); self.boxy(0.0, 0.0, 0.5, 0.46, 0.0, 0.78, true);
+        self.boxy(0.0, 0.0, 0.5, 0.26, 0.0, 1.0, true); self.boxy(0.0, 0.0, 1.05, 0.28, 0.2, 0.8, false);
         self.nest(at3(0.5, 0.34, 0.92) * ry(0.4), |b| wrapped(&mut b.k, 0.34, 0.32, SWEET[(c + 3) % 7], 16));
         self.nest(at3(0.5, 0.0, 0.92) * ry(0.4), |b| b.boxy(0.0, 0.0, 0.5, 0.27, 0.0, 0.64, true));
     }
@@ -535,12 +538,15 @@ impl Bench<'_> {
     fn chocolate(&mut self) {
         let (m, foil, paper) = (mat(L_FLAT, 0x5a301a, 0.32, 0.0), mat(L_METAL, 0xe2e4ea, 0.3, 0.8), boiled(self.rng.pick(&[0xd42a4c, 0x2a5fc0, 0x8a3ab0]))); let bear = self.at.bear;
         self.nest(at3(0.0, 0.02, 0.1) * rx(-0.16), |b| {
-            // a square with sloping sides
             b.k.bx(m, 2.2, 1.36, 0.12, 0.0, 0.7, 0.0);
-            for i in 0..30 { let (x, y, s) = ((i % 5) as f32 * 0.44 - 0.88, (i / 5 % 3) as f32 * 0.45 + 0.25, if i < 15 { 1.0 } else { -1.0 }); if i % 15 == 14 { continue; } b.nest(at3(x, y, s * 0.06) * ry(if s > 0.0 { 0.0 } else { PI }), |b| {
-                let c = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]; let p = |i: usize, w: f32, z: f32| v3(c[i % 4].0 * 0.205 * w, c[i % 4].1 * 0.21 * w, z);
-                b.k.quad(m, p(0, 0.72, 0.07), p(1, 0.72, 0.07), p(2, 0.72, 0.07), p(3, 0.72, 0.07));
-                for i in 0..4 { b.k.quad(m, p(i, 1.0, 0.0), p(i + 1, 1.0, 0.0), p(i + 1, 0.72, 0.07), p(i, 0.72, 0.07)); } }); }
+            for i in 0..30 { // squares with sloping sides, and somebody has had one
+                let (x, y, s) = ((i % 5) as f32 * 0.44 - 0.88, (i / 5 % 3) as f32 * 0.45 + 0.25, if i < 15 { 1.0 } else { -1.0 }); if i % 15 == 14 { continue; }
+                b.nest(at3(x, y, s * 0.06) * ry(if s > 0.0 { 0.0 } else { PI }), |b| {
+                    let c = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]; let p = |i: usize, w: f32, z: f32| v3(c[i % 4].0 * 0.205 * w, c[i % 4].1 * 0.21 * w, z);
+                    b.k.quad(m, p(0, 0.72, 0.07), p(1, 0.72, 0.07), p(2, 0.72, 0.07), p(3, 0.72, 0.07));
+                    for i in 0..4 { b.k.quad(m, p(i, 1.0, 0.0), p(i + 1, 1.0, 0.0), p(i + 1, 0.72, 0.07), p(i, 0.72, 0.07)); }
+                });
+            }
             b.k.bx(foil, 2.28, 0.5, 0.3, 0.0, 0.24, 0.0).bx(paper, 2.3, 0.38, 0.32, 0.0, 0.18, 0.0);
             for i in 0..12 {
                 let x = i as f32 * 0.19 - 1.045; let h = 0.05 + 0.06 * ((i * 7 % 5) as f32 / 4.0);
@@ -548,7 +554,8 @@ impl Bench<'_> {
             }
             decal(&mut b.dk, bear, 0.0, 0.18, 0.166, 0.2, 0.2 / bear.aspect, 0xffe08a, 1.0, 0.0, 0.5);
         });
-        for x in [-0.7, 0.75] { self.nest(at3(x, 0.0, -0.46), |b| b.chest(0.55, 0.5, 0.5)); self.boxy(x, -0.46, 0.27, 0.25, 0.0, 0.5, true); } self.boxy(0.0, 0.0, 1.1, 0.2, 0.0, 1.34, true);
+        for x in [-0.7, 0.75] { self.nest(at3(x, 0.0, -0.46), |b| b.chest(0.55, 0.5, 0.5)); self.boxy(x, -0.46, 0.27, 0.25, 0.0, 0.5, true); } self.boxy(0.0, 0.06, 1.12, 0.17, 0.0, 0.7, true);
+        self.boxy(0.0, -0.06, 1.1, 0.15, 0.0, 1.34, true);
     }
     /// Somebody dropped an ice cream.
     fn cornet(&mut self) {
@@ -557,8 +564,9 @@ impl Bench<'_> {
         let line = [(0.95, 0.0), (1.06, 0.03), (1.0, 0.1), (0.82, 0.19), (0.75, 0.36), (0.73, 0.55), (0.64, 0.78), (0.44, 0.96), (0.2, 1.04)];
         let p = |i: usize, s: usize| { let (a, b) = (s as f32 / 22.0 * TAU).sin_cos(); let r = line[i].0 * wave(i, s % 22); v3(r * a, line[i].1, r * b) };
         skin(&mut self.k, &(0..9).map(|i| (0..=22).map(|s| p(i, s)).collect()).collect::<Vec<Vec<Vec3>>>(), true, all(ice));
-        self.nest(at3(0.05, 0.62, 0.0) * rz(-0.2) * rx(0.1),
-            |b| turn(&mut b.k, &[(0.6, 0.0), (0.66, 0.02), (0.66, 0.14), (0.55, 0.16), (0.41, 0.52), (0.27, 0.9), (0.13, 1.28), (0.02, 1.56)], 16, 0.196, |n, c| mat(L_FLAT, if (c + n) % 2 == 0 { 0xdf9f52 } else { 0xc98743 }, 0.75, 0.0)));
+        let cone = [(0.6, 0.0), (0.66, 0.02), (0.66, 0.14), (0.55, 0.16), (0.41, 0.52), (0.27, 0.9), (0.13, 1.28), (0.02, 1.56)];
+        let wafer = |n: usize, c: usize| mat(L_FLAT, if (c + n) % 2 == 0 { 0xdf9f52 } else { 0xc98743 }, 0.75, 0.0);
+        self.nest(at3(0.05, 0.62, 0.0) * rz(-0.2) * rx(0.1), |b| turn(&mut b.k, &cone, 16, 0.196, wafer));
         self.disc(0.0, 0.0, 0.8, 0.0, 0.72, true); self.disc(0.05, 0.0, 0.62, 0.0, 1.0, false); self.disc(0.17, 0.05, 0.36, 0.9, 1.5, false);
     }
 
@@ -578,10 +586,9 @@ impl Bench<'_> {
     /// Concrete pipes for a drain that was promised in spring.
     fn drains(&mut self) {
         let m = CONC.shade(self.rng.r(0.86, 1.0));
+        let line = [(0.42, -0.95), (0.54, -0.95), (0.54, -0.95), (0.54, 0.7), (0.54, 0.7), (0.6, 0.72), (0.6, 0.95), (0.6, 0.95), (0.42, 0.95), (0.42, 0.95), (0.42, -0.95)];
         for (i, (z, y)) in [(-0.6, 0.54), (0.6, 0.54), (0.02, 1.47)].into_iter().enumerate() {
-            let x = self.rng.r(-0.12, 0.12);
-            self.nest(at3(x, y, z) * rz(-PI / 2.0) * ry(i as f32),
-                |b| turn(&mut b.k, &[(0.42, -0.95), (0.54, -0.95), (0.54, -0.95), (0.54, 0.7), (0.54, 0.7), (0.6, 0.72), (0.6, 0.95), (0.6, 0.95), (0.42, 0.95), (0.42, 0.95), (0.42, -0.95)], 18, 0.0, |n, _| if n == 9 { m.shade(0.5) } else { m }));
+            let x = self.rng.r(-0.12, 0.12); self.nest(at3(x, y, z) * rz(-PI / 2.0) * ry(i as f32), |b| turn(&mut b.k, &line, 18, 0.0, |n, _| if n == 9 { m.shade(0.5) } else { m }));
         }
         for (x, z) in [(0.5, 1.22), (-0.5, -1.22)] { self.k.bxr(PLANK, 0.2, 0.14, 0.16, x, 0.07, z, 0.4 * z.signum(), 0.0, 0.0); } self.boxy(0.0, 0.0, 0.95, 1.12, 0.0, 1.0, true);
         self.boxy(0.0, 0.02, 0.95, 0.5, 1.0, 1.96, true);
@@ -595,7 +602,7 @@ impl Bench<'_> {
         self.nest(at3(0.35, 0.5, 0.3) * rz(-0.35) * rx(0.25), |b| {
             b.k.cyl(PLANK, 0.02, 0.02, v3(0.0, 0.1, 0.0), v3(0.0, 1.1, 0.0), 5, false).bx(BARS, 0.24, 0.3, 0.02, 0.0, 0.0, 0.0).bx(PLANK, 0.14, 0.03, 0.03, 0.0, 1.1, 0.0);
         });
-        for (r, h) in [(1.05, 0.22), (0.8, 0.46), (0.52, 0.72), (0.28, 0.9)] { self.disc(0.0, 0.0, r * 0.95, 0.0, h, true); }
+        for (r, h) in [(1.02, 0.28), (0.78, 0.5), (0.54, 0.74), (0.3, 0.9)] { self.disc(0.0, 0.0, r * 0.95, 0.0, h, true); }
     }
     /// A cement mixer full of pink icing.
     fn mixer(&mut self) {
@@ -690,13 +697,12 @@ impl Bench<'_> {
     }
     /// So that nobody misses a word of the King's speeches.
     fn speakers(&mut self) {
-        let m = enamel(self.faded()); let (king, k) = (self.at.king, &mut self.k);
-        k.cyl(POLE, 0.1, 0.075, Vec3::ZERO, v3(0.0, 4.7, 0.0), 8, true).bx(enamel(0x8d9790), 0.3, 0.42, 0.2, 0.0, 1.3, 0.13).cyl(DARK, 0.015, 0.015, v3(0.0, 1.5, 0.12), v3(0.0, 4.2, 0.1), 4, false).bx(cloth(0xd8263c), 0.56, 0.86, 0.03, 0.0, 2.65, 0.12);
+        let m = enamel(self.faded()); let (king, k) = (self.at.king, &mut self.k); k.cyl(POLE, 0.1, 0.075, Vec3::ZERO, v3(0.0, 4.7, 0.0), 8, true).bx(enamel(0x8d9790), 0.3, 0.42, 0.2, 0.0, 1.3, 0.13);
+        k.cyl(DARK, 0.015, 0.015, v3(0.0, 1.5, 0.12), v3(0.0, 4.2, 0.1), 4, false).bx(cloth(0xd8263c), 0.56, 0.86, 0.03, 0.0, 2.65, 0.12);
         decal(&mut self.dk, king, 0.0, 2.65, 0.14, 0.44, 0.44 / king.aspect, 0xffd24a, 1.0, 0.0, 0.7);
+        let horn = [(0.09, 0.0), (0.09, 0.15), (0.05, 0.16), (0.1, 0.32), (0.17, 0.42), (0.31, 0.53), (0.28, 0.52), (0.06, 0.24), (0.0, 0.26)];
         for (i, y) in [4.4, 4.1, 3.8].into_iter().enumerate() {
-            let a = i as f32 * 2.2 + 0.4;
-            self.nest(ry(a) * at3(0.0, y, 0.12) * rx(PI / 2.0 + 0.16),
-                |b| turn(&mut b.k, &[(0.09, 0.0), (0.09, 0.15), (0.05, 0.16), (0.1, 0.32), (0.17, 0.42), (0.31, 0.53), (0.28, 0.52), (0.06, 0.24), (0.0, 0.26)], 12, 0.0, |n, _| if n < 6 { m } else { m.shade(0.55) }));
+            let a = i as f32 * 2.2 + 0.4; self.nest(ry(a) * at3(0.0, y, 0.12) * rx(PI / 2.0 + 0.16), |b| turn(&mut b.k, &horn, 12, 0.0, |n, _| if n < 6 { m } else { m.shade(0.55) }));
         }
         self.disc(0.0, 0.0, 0.12, 0.0, 4.7, false);
     }
@@ -707,11 +713,13 @@ impl Bench<'_> {
                 let (m, a) = (if i % 2 == 0 { red } else { white }, (i as f32 - 2.0) * 0.22);
                 b.k.bx(m, 0.22, 2.2, 0.05, a, 1.1, -0.52).bx(m, 0.05, 2.2, 0.22, -0.52, 1.1, a).bx(m, 0.05, 2.2, 0.22, 0.52, 1.1, a);
             }
-            b.k.bx(white, 1.1, 0.24, 0.05, 0.0, 2.08, 0.52).bx(PLANK, 1.04, 0.06, 1.04, 0.0, 0.05, 0.0).bx(PLANK, 1.0, 0.04, 0.3, 0.0, 1.0, -0.36); let r = 0.86; let top = v3(0.0, 2.82, 0.0);
+            for i in 0..5 { b.k.bx(if i % 2 == 0 { red } else { white }, 0.22, 1.06, 0.05, (i as f32 - 2.0) * 0.22, 0.53, 0.52); }
+            b.k.bx(white, 1.1, 0.24, 0.05, 0.0, 2.08, 0.52).bx(PLANK, 1.16, 0.05, 0.24, 0.0, 1.08, 0.5).rect_xy(DARK, -0.5, 0.5, 1.08, 1.98, 0.3);
+            for i in 0..3 { let c = b.rng.pick(&SWEET); b.nest(at3(i as f32 * 0.2 - 0.36, 1.105, 0.5), |b| jar(&mut b.k, 0.065, 0.17, c)); }
+            let r = 0.86; let top = v3(0.0, 2.82, 0.0);
             for i in 0..4 { let (a, c) = ((i as f32 + 0.5) * PI / 2.0, (i as f32 + 1.5) * PI / 2.0); let e = |a: f32| v3(a.sin() * r, 2.18, a.cos() * r); b.k.quad(red, e(a), e(c), top, top); }
             b.k.bx(DARK, 1.18, 0.02, 1.18, 0.0, 2.18, 0.0); b.nest(at3(0.0, 2.74, 0.0), |b| turn(&mut b.k, &[(0.16, 0.0), (0.17, 0.05), (0.13, 0.17), (0.0, 0.25)], 12, 0.0, all(soft(0xffb81c))));
             let king = b.at.king; for s in [-1.0, 1.0] { b.nest(ry(s * PI / 2.0), |b| decal(&mut b.dk, king, 0.0, 1.45, 0.552, 0.5, 0.5 / king.aspect, 0x5a1420, 0.95, 0.0, 0.6)); }
-            b.nest(at3(0.0, 0.08, -0.05), |b| { b.k.cyl(PLANK, 0.17, 0.17, v3(0.0, 0.42, 0.0), v3(0.0, 0.46, 0.0), 10, true).cyl(PLANK, 0.03, 0.03, Vec3::ZERO, v3(0.0, 0.42, 0.0), 5, false); });
             b.boxy(0.0, 0.0, 0.55, 0.55, 0.0, 2.3, false);
         });
         self.k.bx(enamel(0x8d9790), 0.26, 1.0, 0.26, 1.58, 0.5, 0.3); self.boxy(1.58, 0.3, 0.13, 0.13, 0.0, 1.0, false);
@@ -732,6 +740,11 @@ impl Bench<'_> {
             let (r, a) = (self.rng.f().sqrt() * 0.22, self.rng.r(0.0, TAU));
             let (m, s) = if i % 3 == 0 { (DARK, 0.055) } else { (mat(L_FLAT, self.rng.pick(&[0xff5a14, 0xff8a1c, 0xe03408]), 0.9, 0.0).glow(0.55), 0.05) };
             bead(&mut self.k, m, Vec3::splat(s), v3(r * a.cos(), 0.68, r * a.sin()));
+        }
+        for i in 0..6 {
+            let (a, h) = (i as f32 * 1.25, 0.34 - 0.03 * i as f32); let fire = mat(L_FLAT, [0xffb02a, 0xff7a18, 0xff9a20][i % 3], 0.9, 0.0).glow(0.9); let lean = self.rng.r(-0.22, 0.22);
+            self.nest(at3(a.cos() * 0.03 * i as f32, 0.68, a.sin() * 0.03 * i as f32) * rx(lean) * rz(lean),
+                |b| turn(&mut b.k, &[(0.05, 0.0), (0.066, h * 0.3), (0.03, h * 0.68), (0.0, h)], 5, 0.3, all(fire)));
         }
         for i in 0..3 {
             let a = i as f32 * 2.2 + 0.4;
@@ -761,7 +774,7 @@ impl Bench<'_> {
             for z in [-0.27, 0.27] { b.k.cyl(BARS, 0.02, 0.02, v3(-0.4, 0.62, z), v3(0.4, 0.62, z), 4, false); } b.boxy(0.0, 0.0, 0.42, 0.29, 0.0, 0.62, true);
         });
         pipe(&mut self.k, &[v3(0.0, 0.02, 0.0), v3(0.2, 0.02, 0.3), v3(0.5, 0.02, 0.32), v3(0.75, 0.12, 0.05)], 0.012, 4, 0.0, all(WIRE)); self.lamp(0.0, 2.3, 0.7, Vec3::new(7.0, 6.4, 5.2));
-        self.disc(0.0, 0.0, 0.3, 0.0, 1.95, false);
+        self.disc(0.0, 0.0, 0.34, 0.0, 0.5, false); self.disc(0.0, 0.0, 0.1, 0.5, 1.95, false); self.boxy(0.0, 0.04, 0.48, 0.1, 1.93, 2.25, false);
     }
     /// A sofa that has seen better days.
     fn sofa(&mut self, hex: u32) {
@@ -963,15 +976,15 @@ impl<'a> Walk<'_, 'a> {
     }
     /// How far it is to the next thing.
     fn lonely(&self, p: Vec3) -> f32 { self.things.iter().map(|t| t.p.distance(p) - t.h.max_element()).fold(30.0, f32::min) }
-    /// Find a place for a thing, far from what is there already: with its back to a wall, or out in the open.
+    /// Find a place for a thing, far from what is there already: with its back to a wall, or out in the open and facing the middle.
     fn put(&mut self, z: &Zone, wall: bool, make: Make<'a>) -> bool {
         if z.open.is_empty() { return false; } let t = self.bench(make); let mut spots: Vec<(f32, Vec3, f32)> = Vec::new(); let wall = wall && !z.walls.is_empty();
         for _ in 0..40 {
             let (p, rot) = if wall {
                 let (p, a) = self.rng.pick(&z.walls); let q = out(p, a, v2(self.rng.r(-1.5, 1.5), 0.08 - t.c.y + t.h.y)); (v3(q.x, p.y, q.y), a)
             } else {
-                let (i, j) = self.rng.pick(&z.open); let q = self.w.town.centre(i, j) + v2(self.rng.r(-1.5, 1.5), self.rng.r(-1.5, 1.5));
-                (v3(q.x, self.level(i, j), q.y), self.rng.below(4) as f32 * PI / 2.0 + self.rng.r(-0.2, 0.2))
+                let (i, j) = self.rng.pick(&z.open); let q = self.w.town.centre(i, j) + v2(self.rng.r(-1.5, 1.5), self.rng.r(-1.5, 1.5)); let d = z.mid - q;
+                (v3(q.x, self.level(i, j), q.y), (d.x.atan2(d.y) / (PI / 2.0)).round() * PI / 2.0 + self.rng.r(-0.25, 0.25))
             };
             spots.push((self.rng.f() - self.lonely(p).min(if wall { 5.5 } else { 8.0 }), p, rot));
         }
@@ -1001,11 +1014,11 @@ impl<'a> Walk<'_, 'a> {
             let (l, r) = (look(-0.6), look(0.6)); if l.max(r) > 4.4 || (l - r).abs() > 0.7 { continue; }
             let (m, n) = (q + u * (l + r) * 0.5, -(u * 1.2 - s * (r - l))); walls.push((v3(m.x, y, m.y), n.x.atan2(n.y)));
         } }
-        Zone { open, walls }
+        let mid = open.iter().map(|c| t.centre(c.0, c.1)).sum::<Vec2>() / open.len().max(1) as f32; Zone { open, walls, mid }
     }
 }
-/// A piece of town to furnish: its cells, and spots at the foot of walls with the way they face.
-struct Zone { open: Vec<(usize, usize)>, walls: Vec<(Vec3, f32)> }
+/// A piece of town to furnish: its cells, spots at the foot of walls with the way they face, and its middle.
+struct Zone { open: Vec<(usize, usize)>, walls: Vec<(Vec3, f32)>, mid: Vec2 }
 /// The market street, which the King needs for himself.
 const MARKET: [usize; 4] = [35, 34, 50, 50];
 fn within(r: [usize; 4], i: usize, j: usize) -> bool { (r[0]..=r[2]).contains(&i) && (r[1]..=r[3]).contains(&j) }
