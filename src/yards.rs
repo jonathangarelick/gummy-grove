@@ -109,11 +109,11 @@ pub fn build(t: &mut Town, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut V
 }
 
 // ───────────────────────── places ─────────────────────────
-/// A roof, a yard or a room, measured in metres from its north-west corner: what stands in the way, what only hangs overhead, where the windows are,
+/// A roof, a yard or a room, measured in metres from its north-west corner: what stands in the way, what only hangs overhead, where the windows are, what is as high as a wall,
 /// and which spots must stay within reach of each other, with how much room to either side of whoever walks there.
 #[derive(Default)]
 struct Top {
-    y: f32, o: (usize, usize), w: usize, d: usize, cells: Vec<Quad>, xs: Vec<f32>, zs: Vec<f32>, busy: Vec<[f32; 4]>, over: Vec<[f32; 4]>, panes: Vec<[f32; 4]>, gates: Vec<Vec2>,
+    y: f32, o: (usize, usize), w: usize, d: usize, cells: Vec<Quad>, xs: Vec<f32>, zs: Vec<f32>, busy: Vec<[f32; 4]>, over: Vec<[f32; 4]>, panes: Vec<[f32; 4]>, high: Vec<[f32; 4]>, gates: Vec<Vec2>,
         doors: Vec<(usize, usize, usize)>, walk: f32, near: bool, live: bool, yard: bool
 }
 /// Do two rectangles x0, x1, z0, z1 come within `m` of each other?
@@ -199,7 +199,17 @@ impl Top {
                     all.push((snug as f32 + rng.f() * 0.9, r, c, side));
                 }
             }
-            all.sort_by(|a, b| b.0.total_cmp(&a.0)); if let Some((_, _, c, side)) = all.into_iter().take(50).find(|c| self.take(c.1, true)) { return Some(self.facing(side, c)); }
+            all.sort_by(|a, b| b.0.total_cmp(&a.0));
+            if let Some((_, r, c, side)) = all.into_iter().take(50).find(|c| self.take(c.1, true)) { if tall { self.high.push(r); } return Some(self.facing(side, c)); }
+        }
+        None
+    }
+    /// A bare piece of wall `w` wide for something flat to hang on, over the low furniture. The wall is 15 cm behind the point returned.
+    fn bare(&mut self, rng: &mut Rng, w: f32) -> Option<(Vec3, f32)> {
+        let s = self.size(); for _ in 0..30 {
+            let side = rng.below(4); let u = rng.r(w * 0.5 + 0.1, if side % 2 == 0 { s.x } else { s.y } - w * 0.5 - 0.1); let (r, c) = self.against(side, u, w, 0.3, 0.0);
+            if self.high.iter().chain(&self.panes).any(|b| meet(&r, b, 0.06)) || self.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], 0.85)) { continue; } self.high.push(r);
+            return Some(self.facing(side, c));
         }
         None
     }
@@ -207,8 +217,9 @@ impl Top {
 fn tops(t: &Town) -> Vec<Top> { t.roofs.iter().filter(|r| r.top).map(|r| { let l = &t.lots[r.lot]; Top { near: l.hi > -1e5, ..Top::new(r.y, (l.i, l.j), l.w, l.d, r.cells.clone()) } }).collect() }
 /// Walk outwards from inside a cell until there is a wall at height `y`, `u` of the way along a side: how far inside the edge of the cell is its face?
 fn face_of(s: &Site, q: &Quad, k: usize, y: f32, u: f32) -> f32 {
-    let (a, b) = (q[k], q[(k + 1) % 4]); let d = (b - a).normalize(); let (n, m) = (v2(d.y, -d.x), a.lerp(b, u)); let mut x = 1.2;
-    while x > -0.6 { if !s.free(m - n * x, 0.01, y, y + 0.05) { return x; } x -= 0.02; } 0.0
+    let (a, b) = (q[k], q[(k + 1) % 4]); let d = (b - a).normalize(); let (n, m) = (v2(d.y, -d.x), a.lerp(b, u)); let open = |x: f32| s.free(m - n * x, 0.01, y, y + 0.05); let mut x = 1.2;
+    while open(x) { x -= 0.04; if x < -0.6 { return 0.0; } }
+    let (mut wall, mut air) = (x, x + 0.04); for _ in 0..5 { let c = (wall + air) * 0.5; if open(c) { air = c; } else { wall = c; } } air
 }
 /// A yard or a room of `w` by `d` cells, up to the faces of the walls round it. Its gates are the ways in, and the house doors.
 fn plot(s: &Site, i: usize, j: usize, w: usize, d: usize, room: bool) -> Top {
@@ -838,6 +849,7 @@ fn yards(s: &mut Site) {
     });
     s.set(&mut t, any, 1.8, 1.7, false, table_set); s.set(&mut t, any, 1.5, 0.3, false, |s| tins(s, 1.5)); s.set(&mut t, any, 1.2, 0.3, false, |s| tins(s, 1.2));
     s.set(&mut t, any, 0.4, 0.4, true, |s| lamp_post(s, 3.6)); for u in [0.3, 0.68] { if let Some((a, b)) = across(s, &t, 3.9, true, u) { bulbs(s, a, b); } }
+    let (p, yaw, _) = t.at(t.size() * v2(0.4, 0.58)); s.put(p, yaw + 1.2, hopscotch);
     // the laundry: basins, baskets, and all the sheets of the lower town
     let mut t = yard(s, 30, 43, 4, 3); s.set(&mut t, any, 2.6, 0.75, true, basins);
     s.set(&mut t, any, 1.2, 0.7, false, |s| for (x, z) in [(-0.32, 0.0), (0.3, 0.06)] {
@@ -989,6 +1001,17 @@ fn scarebear(s: &mut Site) {
         turn(s.k, straw, Vec3::ZERO, &[(0.38, -0.02), (0.17, 0.02), (0.15, 0.16), (0.0, 0.18)], 12); turn(s.k, plastic(0x4c9fdd), Vec3::ZERO, &[(0.175, 0.02), (0.168, 0.07)], 12);
     });
     s.round(0.0, 0.0, 0.26, 0.0, 1.8, false);
+}
+/// Hopscotch, chalked on the ground: one, two side by side, one, and so on to heaven.
+fn hopscotch(s: &mut Site) {
+    let chalk = mat(L_SAND, 0xf7f2e6, 0.0, 0.0); let mut z = 1.6; for i in 0..7 {
+        let c = [0xf08ab6, 0x7dcfa6, 0xf6cd45, 0x4c9fdd][i % 4]; for x in if i % 2 == 1 { &[-0.23, 0.23][..] } else { &[0.0][..] } {
+            let r = |k: &mut Kit, m: Mat, x0: f32, x1: f32, z0: f32, z1: f32, y: f32| k.quad(m, v3(x0, y, z1), v3(x1, y, z1), v3(x1, y, z0), v3(x0, y, z0)); let (a, b) = (0.21, 0.02);
+            r(s.k, mat(L_SAND, c, 0.0, 0.0), x - a, x + a, z - a, z + a, 0.012);
+            for (x0, x1, z0, z1) in [(-a, a, -a, -a + b), (-a, a, a - b, a), (-a, -a + b, -a, a), (a - b, a, -a, a)] { r(s.k, chalk, x + x0, x + x1, z + z0, z + z1, 0.015); }
+        }
+        z -= 0.45;
+    }
 }
 fn barrow(s: &mut Site) {
     let c = s.sweet(); let k = &mut *s.k; let m = plastic(c); let p = |x: f32, y: f32, z: f32| v3(x, y, z);
@@ -1370,6 +1393,11 @@ fn rooms(s: &mut Site) {
             });
         }
         room(s, &mut top, n);
+        // whatever was on last weekend, pasted up where there is wall to spare
+        for i in 0..[2, 1, 2, 1, 4, 0, 1, 1, 3, 3, 2, 1][n] {
+            let r = s.at.posters[(n + i * 2) % s.at.posters.len()];
+            if let Some((p, yaw)) = top.bare(&mut s.rng, 0.62) { let a = s.rng.r(-0.04, 0.04); s.put(p, yaw, |s| decal(s.dk, r, 0.0, 1.6, -0.138, 0.56, 0.84, 0xffffff, 0.95, a, 0.8)); }
+        }
     }
 }
 fn room(s: &mut Site, t: &mut Top, n: usize) {
@@ -1553,6 +1581,14 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
                     let (c, r) = (plastic(s.sweet()), s.rng.r(-0.3, 0.3)); s.put(v3(0.05, 0.0, 0.3), PI + r, |s| chair(s.k, c));
                 });
             }
+            let (p, yaw, _) = t.at(t.size() * 0.5);
+            s.put(p, yaw, |s| {
+                let m = cloth(0x2f2a66); s.k.quad(m, v3(-2.1, 0.02, 1.5), v3(2.1, 0.02, 1.5), v3(2.1, 0.02, -1.5), v3(-2.1, 0.02, -1.5));
+                for i in 0..22 {
+                    let (x, z, r) = (((i * 7) % 11) as f32 * 0.38 - 1.9, ((i * 5) % 9) as f32 * 0.33 - 1.32, 0.05 + 0.03 * (i % 3) as f32); let c = cloth(SWEET[i % 7]);
+                    s.k.quad(c, v3(x - r, 0.023, z), v3(x, 0.023, z + r), v3(x + r, 0.023, z), v3(x, 0.023, z - r));
+                }
+            });
             let e = t.size();
             for (u, v, w, d) in [(0.56, 0.42, 2.2, 1.2), (0.24, 0.5, 1.4, 0.9)] {
                 let c = v2(e.x * u, e.y * v);
