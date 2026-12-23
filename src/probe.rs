@@ -88,7 +88,7 @@ impl Tree {
             for (k, &i) in ids.iter().enumerate() { let t = &corner[i as usize]; let (a, b) = (t[1] - t[0], t[2] - t[0]); f.tri[k] = i; for c in 0..3 { f.p[c][k] = t[0][c]; f.a[c][k] = a[c]; f.b[c][k] = b[c]; } }
             self.fours.push(f); return LEAF | (self.fours.len() - 1) as u32;
         }
-        let (me, wide) = (self.nodes.len(), ids.len() > 12000);
+        let (me, wide) = (self.nodes.len(), ids.len() > 40000);
         let mut node = Node { lo: [Vec4::splat(1e30); 3], hi: [Vec4::splat(-1e30); 3], kid: [0; 4] }; self.nodes.push(node);
         let m = halve(bx, ids); let (a, b) = ids.split_at_mut(m);
         let cut = |h: &mut [u32]| if h.len() > 4 { halve(bx, h) } else { h.len() };

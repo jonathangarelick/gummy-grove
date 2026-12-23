@@ -18,7 +18,7 @@ struct Globals {
     res: Vec4, misc: Vec4, post: Vec4, post2: Vec4, counts: Vec4, air: Vec4, cool: Vec4, warm: Vec4,
     open: Cube, rooms: [[Vec4; 2]; probe::ROOMS], lights: [[Vec4; 2]; LIGHTS], spheres: [Vec4; 96],
 }
-/// How many lights the shaders look at, and how many of those are kept for muzzle flashes and blasts. The rest are the nearest street lamps.
+/// How many lights the shaders look at, and how many of those are always kept for muzzle flashes and blasts. The rest are the nearest street lamps.
 const LIGHTS: usize = 48;
 const FLASHES: usize = 16;
 #[repr(C)]
@@ -349,9 +349,9 @@ impl Renderer {
         g.cool = p.cool.extend(0.0); g.warm = p.warm.extend(0.0); g.open = self.field;
         for (g, r) in g.rooms.iter_mut().zip(&self.rooms) { *g = r.pack(); }
         // flashes first, then the nearest lamps; further out than the first one left over, the probes stand in for all of them
-        let (nl, ns) = (f.lights.len().min(FLASHES), f.spheres.len().min(48)); g.lights[..nl].copy_from_slice(&f.lights[..nl]);
+        let (nl, ns) = (f.lights.len().min(LIGHTS), f.spheres.len().min(48)); let free = LIGHTS - nl.max(FLASHES); g.lights[..nl].copy_from_slice(&f.lights[..nl]);
         let mut lamps: Vec<(f32, [Vec4; 2])> = self.lamps.iter().enumerate().filter_map(|(n, l)| l.light(p.night).map(|q| (q[0].truncate().distance(f.cam_pos) - q[0].w, [q[0], q[1].truncate().extend(n as f32)]))).collect();
-        lamps.sort_by(|a, b| a.0.total_cmp(&b.0)); let edge = lamps.get(LIGHTS - FLASHES).map_or(1e4, |l| l.0); lamps.truncate(LIGHTS - FLASHES);
+        lamps.sort_by(|a, b| a.0.total_cmp(&b.0)); let edge = lamps.get(free).map_or(1e4, |l| l.0); lamps.truncate(free);
         for (g, l) in g.lights[nl..].iter_mut().zip(&lamps) { *g = l.1; }
         g.counts = Vec4::new((nl + lamps.len()) as f32, ns as f32, nl as f32, self.rooms.len() as f32); g.air = Vec4::new(self.fade, edge, 0.0, 0.0);
         for i in 0..ns { g.spheres[2 * i] = f.spheres[i][0]; g.spheres[2 * i + 1] = f.spheres[i][1]; }
