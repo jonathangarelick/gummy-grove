@@ -342,7 +342,7 @@ impl Town {
         for j in 0..N { for i in 0..N {
             let c = self.cells[j * N + i]; let q = self.quad(i, j);
             if !c.kind.walkable() { if c.kind == Kind::House { floor(k, mat(L_FLAT, 0x17120f, 1.0, 0.0), &q, self.lots[c.lot as usize].lo - 0.9); } continue; }
-            let m = self.paving(i, j); let h = Self::slope(c); let grow: [f32; 4] = std::array::from_fn(|s| if self.walled(i, j, s) { -0.55 } else { 0.0 }); let big = inset(&q, grow);
+            let m = self.paving(i, j); let h = Self::slope(c); let grow: [f32; 4] = std::array::from_fn(|s| if !self.walled(i, j, s) { 0.0 } else { let c = self.cell(i as i32 + D4[s].0, j as i32 + D4[s].1); if matches!(c.kind, Kind::Room(_)) { (self.lots[c.lot as usize].storeys[0].off[(s + 2) % 4] - 0.1).min(0.0) } else { -0.55 } }); let big = inset(&q, grow);
             match c.kind {
                 Kind::Stairs(d) => {
                     let s = (d + 2) % 4; solids.push(Solid::quad(std::array::from_fn(|n| q[(s + n) % 4]), -30.0, c.y, 1.5, true));
