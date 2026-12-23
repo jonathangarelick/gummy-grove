@@ -54,7 +54,8 @@ static float puff(float2 p) {
     p *= 3.1; for (int i = 0; i < 4; i++) { s += a * abs(vnoise(p) * 2.0 - 1.0); p = float2(p.x * 1.63 - p.y * 1.21, p.x * 1.21 + p.y * 1.63) + 9.7; a *= 0.52; }
     return s;
 }
-static float3 clean(float3 c) { return select(c, float3(0.0), isnan(c) || isinf(c)); }
+// (fast math would do away with isnan, so this looks at the bits)
+static float3 clean(float3 c) { return min(select(c, float3(0.0), (as_type<uint3>(c) & 0x7f800000u) == 0x7f800000u), float3(6e4)); }
 static float luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 static float3 srgb2lin(float3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 static float2 ndcOf(float2 uv) { return float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0); }
@@ -494,10 +495,10 @@ static float swell(float2 q, float t) { return vnoise(q * 0.45 + t * float2(0.18
 fragment float4 water_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], texture2d<float> lin [[texture(0)]]) {
     float3 cam = G.camPos.xyz, rd = rayDir(in.uv, G);
     float wy = G.skyBot.w;
-    if (abs(rd.y) < 1e-4) discard_fragment();
+    if (abs(rd.y) < 1e-4) { discard_fragment(); return float4(0.0); }   // discarding alone does not stop the work
     float t = (wy - cam.y) / rd.y;
     float sd = lin.read(uint2(in.pos.xy)).r;
-    if (t <= 0.0 || t > sd) discard_fragment();
+    if (t <= 0.0 || t > sd) { discard_fragment(); return float4(0.0); }
     float3 p = cam + rd * t;
     float2 q = p.xz; float tm = G.camPos.w;
     float e = 0.10 + t * 0.002, calm = 1.0 / (1.0 + t * 0.012);          // ripples too small to draw are smoothed away with distance
@@ -554,17 +555,18 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     float sc = length(rd); rd /= sc;
     float3 i0 = (GB0 - ro) / rd, i1 = (GB1 - ro) / rd, lo = min(i0, i1), hi = max(i0, i1);
     float tn = max(max(lo.x, lo.y), max(lo.z, 0.0)), tf = min(hi.x, min(hi.y, hi.z));
-    if (tn > tf) discard_fragment();
+    GumOut o; o.color = float4(0.0); o.lin = 0.0; o.depth = 0.0;
+    if (tn > tf || (tn <= 0.0 && gmap(ro, U) < 0.0016)) { discard_fragment(); return o; }   // nothing there, or the eye is inside it
     float t = tn; bool hit = false;
     for (int i = 0; i < 64; i++) { float d = gmap(ro + rd * t, U); if (d < 0.0016) { hit = true; break; } t += d; if (t > tf) break; }
-    if (!hit) discard_fragment();
+    if (!hit) { discard_fragment(); return o; }
     float3 p = ro + rd * t;
     const float2 k = float2(1.0, -1.0); const float e = 0.0025;
     float3 nl = normalize(k.xyy * gmap(p + k.xyy * e, U) + k.yyx * gmap(p + k.yyx * e, U) + k.yxy * gmap(p + k.yxy * e, U) + k.xxx * gmap(p + k.xxx * e, U));
     float3 wp = (U.model * float4(p, 1.0)).xyz;
     float3 N = normalize((float4(nl, 0.0) * U.invModel).xyz);    // inverse-transpose
     float4 clip = G.viewProj * float4(wp, 1.0);
-    GumOut o; o.depth = clip.z / clip.w * 0.9; o.lin = length(wp - cam);
+    o.depth = clip.z / clip.w * 0.9; o.lin = length(wp - cam);
 
     float scale = U.params.w;
     float3 V = -rdw, L = G.sunDir.xyz, base = U.color.rgb;

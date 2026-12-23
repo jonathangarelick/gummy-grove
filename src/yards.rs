@@ -1163,7 +1163,7 @@ fn goal(s: &mut Site) {
         for j in 1..9 { let y = h * j as f32 / 9.0; let z = d * (1.0 - 0.55 * j as f32 / 9.0); thread(k, v3(x, y, 0.0), v3(x, y, z)); }
         for j in 1..5 { let z = d * j as f32 / 5.0; thread(k, v3(x, 0.0, z), v3(x, h * f32::min(1.0, (1.0 - j as f32 / 5.0) / 0.55), z)); }
     }
-    s.block(0.0, d, 4.0, 0.14, 0.0, 1.2, false);
+    s.block(0.0, d, 4.0, 0.14, 0.0, 1.2, false); s.gaps();
 }
 /// A steel mast with four lamps, looking down at the middle of the pitch.
 fn floodlight(s: &mut Site) {
