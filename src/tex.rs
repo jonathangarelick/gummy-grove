@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 pub const TEX: usize = 512;
-pub const LAYERS: usize = 16;
+pub const LAYERS: usize = 26;
 pub const L_FLAT: u8 = 0;
 pub const L_PLASTER: u8 = 1;
 pub const L_BRICK: u8 = 2;
@@ -19,6 +19,21 @@ pub const L_HILL: u8 = 11;
 pub const L_DOOR: u8 = 12;
 pub const L_SHUTTER: u8 = 13;
 pub const L_GRASS: u8 = 14;
+/// The same courses as L_BRICK with other bricks in them; the shader picks one or the other for every single brick.
+pub const L_BRICK2: u8 = 15;
+/// Grey cement render: what is left where the paint has come off.
+pub const L_RENDER: u8 = 16;
+pub const L_SLAB: u8 = 17;
+/// Granite setts, under the asphalt where it has worn away.
+pub const L_SETT: u8 = 18;
+pub const L_TILES: u8 = 19;
+pub const L_MOSAIC: u8 = 20;
+pub const L_LEAF: u8 = 21;
+pub const L_BARK: u8 = 22;
+pub const L_IRON: u8 = 23;
+/// For the shader only: fine grain for surfaces close to the eye, and masks that say where walls and floors are worn.
+pub const L_GRAIN: u8 = 24;
+pub const L_WEAR: u8 = 25;
 
 // ───────────────────────── noise ─────────────────────────
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
@@ -26,146 +41,401 @@ fn hash(x: i32, y: i32, seed: u32) -> f32 {
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     ((h ^ (h >> 16)) & 0xffffff) as f32 / 16777216.0
 }
-/// Value noise that tiles every `per` cells.
-fn vn(x: f32, y: f32, per: i32, seed: u32) -> f32 {
-    let (xi, yi) = (x.floor() as i32, y.floor() as i32);
-    let (fx, fy) = (x - xi as f32, y - yi as f32);
-    let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
-    let w = |a: i32| a.rem_euclid(per.max(1));
-    let (a, b, c, d) = (hash(w(xi), w(yi), seed), hash(w(xi + 1), w(yi), seed), hash(w(xi), w(yi + 1), seed), hash(w(xi + 1), w(yi + 1), seed));
-    a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
-}
-/// Tiling fractal noise over the unit square, 0..1.
-fn fbm(u: f32, v: f32, freq: i32, oct: u32, seed: u32) -> f32 {
-    let (mut s, mut amp, mut norm, mut f) = (0.0, 0.5, 0.0, freq);
-    for o in 0..oct { s += amp * vn(u * f as f32, v * f as f32, f, seed + o * 17); norm += amp; amp *= 0.5; f *= 2; }
-    s / norm
-}
 fn sstep(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] { [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)] }
 fn mul3(a: [f32; 3], k: f32) -> [f32; 3] { [a[0] * k, a[1] * k, a[2] * k] }
+fn grey(c: f32) -> [f32; 3] { [c; 3] }
 
-struct Px { rgb: [f32; 3], h: f32, rough: f32, a: f32 }
-
-/// One texel of a material layer. `u` runs across, `v` runs up; each tile covers roughly two metres of wall.
-fn layer_px(layer: u8, u: f32, v: f32) -> Px {
-    let speck = hash((u * 512.0) as i32, (v * 512.0) as i32, 7);
-    match layer {
-        L_PLASTER => {
-            let stain = fbm(u, v, 4, 5, 1);
-            let streak = fbm(u, v * 0.12, 24, 3, 2);
-            let crack = (fbm(u, v, 6, 4, 3) * 2.0 - 1.0).abs();
-            let cr = sstep(0.018, 0.0, crack) * sstep(0.5, 0.62, fbm(u, v, 2, 2, 4));
-            let c = 0.94 - stain * 0.16 - streak * 0.1 * (1.0 - v) - cr * 0.35 + (speck - 0.5) * 0.04;
-            Px { rgb: [c, c, c * 0.985], h: fbm(u, v, 16, 4, 5) * 0.5 + fbm(u, v, 64, 2, 6) * 0.2 - cr * 0.6, rough: 0.86 + stain * 0.08, a: 0.0 }
+/// Tiling fractal noise for a whole layer, 0..1, with `fx` by `fy` lumps in its first octave. Rows share their work, which makes it cheap.
+fn field(fx: usize, fy: usize, oct: u32, seed: u32) -> Vec<f32> {
+    let n = TEX; let mut out = vec![0f32; n * n]; let norm: f32 = (0..oct).map(|o| 0.5f32.powi(o as i32)).sum();
+    for o in 0..oct {
+        let (fx, fy, s, amp) = (fx << o, fy << o, seed + o * 17, 0.5f32.powi(o as i32) / norm);
+        let at = |f: usize| -> Vec<(usize, usize, f32)> { (0..n).map(|x| { let p = (x as f32 + 0.5) / n as f32 * f as f32; let i = p as usize; let t = p - i as f32; (i % f, (i + 1) % f, t * t * (3.0 - 2.0 * t)) }).collect() };
+        let (xs, ys) = (at(fx), at(fy)); let mut row = vec![0f32; fx];
+        for y in 0..n {
+            let (a, b, t) = ys[y]; for (i, r) in row.iter_mut().enumerate() { *r = mix(hash(i as i32, a as i32, s), hash(i as i32, b as i32, s), t); }
+            for (p, &(a, b, t)) in out[y * n..(y + 1) * n].iter_mut().zip(&xs) { *p += amp * mix(row[a], row[b], t); }
         }
-        L_BRICK => {
-            let ry = v * 10.0;
-            let row = ry.floor();
-            let fx = u * 5.0 + if (row as i32) % 2 == 1 { 0.5 } else { 0.0 };
-            let (bx, ly) = (fx.floor(), ry - row);
-            let lx = fx - bx;
-            let edge = (lx.min(1.0 - lx) * 0.4).min(ly.min(1.0 - ly) * 0.2);
-            let brick = sstep(0.008, 0.016, edge);
-            let id = hash(bx as i32 % 5, row as i32, 11);
-            let groove = sstep(0.05, 0.0, (ly - 0.34).abs()) + sstep(0.05, 0.0, (ly - 0.66).abs());
-            let grain = fbm(u, v, 48, 3, 12);
-            let base = mul3([0.72 + id * 0.1, 0.33 + id * 0.08, 0.19 + id * 0.04], 0.74 + id * 0.36 + (grain - 0.5) * 0.2);
-            let mortar = mul3([0.5, 0.47, 0.43], 0.8 + grain * 0.3);
-            Px { rgb: mix3(mortar, mul3(base, 1.0 - groove * 0.22), brick), h: brick * (0.7 + grain * 0.15 - groove * 0.22) + (1.0 - brick) * grain * 0.2, rough: 0.9, a: 0.0 }
-        }
-        L_CONC => {
-            let blotch = fbm(u, v, 3, 5, 21);
-            let pore = sstep(0.93, 0.97, hash((u * 256.0) as i32, (v * 256.0) as i32, 22));
-            let seam = sstep(0.012, 0.0, ((v * 4.0).fract() - 0.5).abs() - 0.488).min(1.0) * 0.0 + sstep(0.01, 0.0, (v * 4.0).fract().min(1.0 - (v * 4.0).fract()));
-            let c = 0.6 + (blotch - 0.5) * 0.26 - pore * 0.2 - seam * 0.14 + (speck - 0.5) * 0.05;
-            Px { rgb: [c, c * 0.985, c * 0.96], h: fbm(u, v, 24, 4, 23) * 0.4 - pore * 0.5 - seam * 0.5, rough: 0.8 - blotch * 0.1, a: 0.0 }
-        }
-        L_GROUND => {
-            let worn = sstep(0.5, 0.68, fbm(u, v, 3, 4, 31));
-            let crack = (fbm(u, v, 5, 4, 32) * 2.0 - 1.0).abs();
-            let cr = sstep(0.03, 0.0, crack) * sstep(0.42, 0.55, fbm(u, v, 2, 2, 33));
-            let wet = sstep(0.67, 0.75, fbm(u, v, 3, 3, 34));
-            let oil = sstep(0.7, 0.8, fbm(u, v, 5, 2, 35));
-            let agg = (speck - 0.5) * 0.12 + (fbm(u, v, 96, 2, 36) - 0.5) * 0.1;
-            let mut c = mix(0.25, 0.4, worn) + agg - cr * 0.16 - oil * 0.07;
-            c *= 1.0 - wet * 0.3;
-            Px { rgb: [c, c * 0.975, c * 0.94], h: (fbm(u, v, 48, 3, 37) * 0.35 - cr * 0.9) * (1.0 - wet), rough: mix(0.9, 0.05, wet) - oil * 0.25 * (1.0 - wet), a: 0.0 }
-        }
-        L_CORR => {
-            let wave = 0.5 + 0.5 * (u * TAU * 12.0).sin();
-            let rust = sstep(0.52, 0.7, fbm(u, v, 5, 4, 41) + (0.5 - v) * 0.15);
-            let streak = fbm(u, v * 0.1, 32, 2, 42);
-            let zinc = mul3([0.6, 0.62, 0.64], 0.8 + streak * 0.3);
-            Px { rgb: mix3(zinc, mul3([0.44, 0.2, 0.09], 0.7 + speck * 0.5), rust), h: wave + rust * 0.05 * speck, rough: mix(0.38, 0.92, rust), a: 0.0 }
-        }
-        L_WOOD => {
-            let pv = v * 6.0;
-            let id = pv.floor();
-            let grain = fbm(u + id * 0.37, v, 4, 2, 51) * 0.6 + fbm(u * 0.05 + id * 0.11, v, 96, 2, 52) * 0.4;
-            let gap = sstep(0.06, 0.0, (pv - id).min(1.0 - (pv - id)));
-            let k = (0.75 + hash(id as i32, 0, 53) * 0.35) * (0.8 + grain * 0.4) * (1.0 - gap * 0.75);
-            Px { rgb: mul3([0.58, 0.43, 0.26], k), h: grain * 0.3 + (1.0 - gap) * 0.7, rough: 0.74, a: 0.0 }
-        }
-        L_SAND => {
-            let n = fbm(u, v, 8, 4, 61);
-            Px { rgb: mul3([0.72, 0.63, 0.46], 0.8 + n * 0.3 + (speck - 0.5) * 0.14), h: n * 0.6 + speck * 0.25, rough: 1.0, a: 0.0 }
-        }
-        L_METAL => { let n = fbm(u, v, 32, 3, 71); Px { rgb: [0.96 + n * 0.04; 3], h: n * 0.15 + speck * 0.05, rough: 0.4, a: 0.0 } }
-        L_RUST => { let n = fbm(u, v, 8, 5, 81); Px { rgb: mix3([0.3, 0.14, 0.07], [0.62, 0.31, 0.12], n), h: n * 0.6 + speck * 0.2, rough: 0.9, a: 0.0 } }
-        L_FABRIC => { let w = (u * TAU * 80.0).sin() * (v * TAU * 80.0).sin(); let n = fbm(u, v, 8, 3, 91); Px { rgb: [0.86 + w * 0.06 + n * 0.08; 3], h: 0.5 + w * 0.5, rough: 0.95, a: 0.0 } }
-        L_HILL => {
-            // a storey of a far-away house: wall, two windows, grime
-            let n = fbm(u, v, 6, 4, 101);
-            let (cu, cv) = ((u * 2.0).fract(), v);
-            let win = (cu > 0.28 && cu < 0.72 && cv > 0.34 && cv < 0.74) as i32 as f32;
-            let frame = (cu > 0.24 && cu < 0.76 && cv > 0.3 && cv < 0.78) as i32 as f32 - win;
-            let lit = (u < 0.5) as i32 as f32;
-            let wall = 0.9 - n * 0.2 - sstep(0.3, 0.0, v) * 0.25 - sstep(0.94, 1.0, v) * 0.3;
-            let c = mix(wall, 0.12, win) * (1.0 - frame * 0.25);
-            Px { rgb: [c, c, c], h: 0.5 - win * 0.5, rough: mix(0.9, 0.1, win), a: win * lit }
-        }
-        L_DOOR => {
-            let inset = |cx: f32, cy: f32, w: f32, h: f32| sstep(0.0, 0.02, w - (u - cx).abs()) * sstep(0.0, 0.02, h - (v - cy).abs());
-            let p = inset(0.5, 0.72, 0.32, 0.18) + inset(0.5, 0.28, 0.32, 0.2);
-            let knob = sstep(0.035, 0.025, ((u - 0.86).powi(2) + (v - 0.5).powi(2)).sqrt());
-            let n = fbm(u, v, 12, 3, 111);
-            let c = 0.88 - p * 0.1 + (n - 0.5) * 0.12 - sstep(0.12, 0.0, v) * 0.25;
-            Px { rgb: mix3([c, c, c], [0.75, 0.7, 0.55], knob), h: 0.6 - p * 0.4 + knob * 0.4, rough: mix(0.6, 0.3, knob), a: 0.0 }
-        }
-        L_SHUTTER => { let s = (v * 26.0).fract(); let n = fbm(u, v, 16, 3, 121); Px { rgb: [0.62 + s * 0.14 - n * 0.14; 3], h: s, rough: 0.5 + n * 0.2, a: 0.0 } }
-        L_GRASS => { let n = fbm(u, v, 6, 5, 131); let m = fbm(u, v, 24, 3, 132); Px { rgb: mix3([0.2, 0.3, 0.12], [0.42, 0.36, 0.2], n * 0.8 + m * 0.2), h: m, rough: 1.0, a: 0.0 } }
-        _ => Px { rgb: [1.0; 3], h: 0.5, rough: 0.5, a: 0.0 },
+    }
+    out
+}
+/// Fine grain that runs in no direction: white noise softened `soft` times, spread about as wide as a `field`.
+fn grain(soft: u32, seed: u32) -> Vec<f32> {
+    let n = TEX; let mut f: Vec<f32> = (0..n * n).map(|i| hash(i as i32, 1, seed) - 0.5).collect(); let mut g = f.clone();
+    for _ in 0..soft {
+        for (o, r) in g.chunks_exact_mut(n).zip(f.chunks_exact(n)) { for x in 1..n - 1 { o[x] = r[x] * 0.5 + (r[x - 1] + r[x + 1]) * 0.25; } o[0] = r[0] * 0.5 + (r[n - 1] + r[1]) * 0.25; o[n - 1] = r[n - 1] * 0.5 + (r[n - 2] + r[0]) * 0.25; }
+        for y in 0..n { let (a, b) = (&g[(y + n - 1) % n * n..][..n], &g[(y + 1) % n * n..][..n]); for (x, o) in f[y * n..(y + 1) * n].iter_mut().enumerate() { *o = g[y * n + x] * 0.5 + (a[x] + b[x]) * 0.25; } }
+    }
+    let k = 0.15 / (f.iter().map(|v| v * v).sum::<f32>() / f.len() as f32).sqrt(); for v in &mut f { *v = (0.5 + *v * k).clamp(0.0, 1.0); } f
+}
+/// Spread a field evenly over 0..1, so that a threshold of 0.8 picks out exactly a fifth of it.
+fn even(mut f: Vec<f32>) -> Vec<f32> {
+    let (lo, hi) = f.iter().fold((f32::MAX, f32::MIN), |m, v| (m.0.min(*v), m.1.max(*v))); let s = 1023.9 / (hi - lo).max(1e-6);
+    let mut bins = [0u32; 1025]; for v in &f { bins[((v - lo) * s) as usize + 1] += 1; } for i in 1..1025 { bins[i] += bins[i - 1]; }
+    let k = 1.0 / f.len() as f32; for v in &mut f { let p = (*v - lo) * s; let i = p as usize; *v = mix(bins[i] as f32, bins[i + 1] as f32, p - i as f32) * k; } f
+}
+fn wrap(v: f32) -> usize { (v.floor() as i32).rem_euclid(TEX as i32) as usize }
+/// Scattered points, one to a cell of an `fx` by `fy` grid.
+struct Cells { fx: i32, fy: i32, p: Vec<[f32; 3]> }
+impl Cells {
+    fn new(fx: i32, fy: i32, jit: f32, seed: u32) -> Cells {
+        let one = |c: i32| { let (i, j) = (c % fx, c / fx); [0.5 + (hash(i, j, seed) - 0.5) * jit, 0.5 + (hash(i, j, seed + 1) - 0.5) * jit, hash(i, j, seed + 2)] };
+        Cells { fx, fy, p: (0..fx * fy).map(one).collect() }
+    }
+    /// Distance to the border between the two nearest points, distance to the nearest one, its own random number, and where it is.
+    fn at(&self, u: f32, v: f32) -> (f32, f32, f32, f32, f32) {
+        let (x, y) = (u * self.fx as f32, v * self.fy as f32); let (i, j) = (x.floor() as i32, y.floor() as i32);
+        let near: [[f32; 3]; 9] = std::array::from_fn(|n| {
+            let (a, b) = (i + n as i32 % 3 - 1, j + n as i32 / 3 - 1); let p = self.p[(b.rem_euclid(self.fy) * self.fx + a.rem_euclid(self.fx)) as usize];
+            [a as f32 + p[0] - x, b as f32 + p[1] - y, p[2]]
+        });
+        let (at, d) = near.iter().enumerate().map(|(n, p)| (n, p[0] * p[0] + p[1] * p[1])).fold((0, 9.0f32), |m, c| if c.1 < m.1 { c } else { m }); let b = near[at];
+        let border = |p: &[f32; 3]| { let (dx, dy) = (p[0] - b[0], p[1] - b[1]); ((p[0] + b[0]) * dx + (p[1] + b[1]) * dy) * 0.5 / dx.hypot(dy).max(1e-4) };
+        let edge = near.iter().enumerate().filter(|(n, _)| *n != at).map(|(_, p)| border(p)).fold(9.0f32, f32::min);
+        (edge, d.sqrt(), b[2], (x + b[0]) / self.fx as f32, (y + b[1]) / self.fy as f32)
     }
 }
+/// Hairline cracks: walks that keep their heading, jink at every step, fork now and then and thin out towards the end. How dark each texel is, 0..1.
+fn cracks(count: u32, len: f32, wide: f32, seed: u32) -> Vec<f32> {
+    let mut out = vec![0f32; TEX * TEX]; let mut c = 0; let mut r = |a: f32, b: f32| { c += 1; mix(a, b, hash(c, 7, seed)) };
+    let mut todo: Vec<[f32; 4]> = (0..count).map(|_| [r(0.0, 512.0), r(0.0, 512.0), r(0.0, TAU), len * r(0.4, 1.0)]).collect();
+    while let Some([mut x, mut y, mut a, mut left]) = todo.pop() {
+        while left > 0.0 {
+            let (h, l, w) = (a + r(-0.75, 0.75), r(3.0, 11.0), wide * (0.35 + 0.65 * (left / len).min(1.0))); let (dx, dy) = (h.cos() * l, h.sin() * l);
+            for py in (y.min(y + dy) - 2.0) as i32..=(y.max(y + dy) + 2.0) as i32 { for px in (x.min(x + dx) - 2.0) as i32..=(x.max(x + dx) + 2.0) as i32 {
+                let (qx, qy) = (px as f32 + 0.5 - x, py as f32 + 0.5 - y); let t = ((qx * dx + qy * dy) / (l * l)).clamp(0.0, 1.0); let d = (qx - dx * t).hypot(qy - dy * t);
+                let o = &mut out[wrap(py as f32) * TEX + wrap(px as f32)]; *o = o.max((w - d + 0.5).clamp(0.0, 1.0) * w.min(1.0));
+            } }
+            (x, y, left) = (x + dx, y + dy, left - l); a += r(-0.16, 0.16);
+            if left > 25.0 && r(0.0, 1.0) < 0.09 { todo.push([x, y, a + r(0.6, 1.3) * if r(0.0, 1.0) < 0.5 { -1.0 } else { 1.0 }, left * r(0.3, 0.8)]); }
+        }
+    }
+    out
+}
+
+// ───────────────────────── materials ─────────────────────────
+/// A texel: colour, height, roughness, and a spare number, see `layer`.
+struct Px { rgb: [f32; 3], h: f32, rough: f32, a: f32 }
+/// Every texel of a layer from its place on the tile; `u` runs across, `v` runs up.
+fn each<T>(f: impl Fn(usize, f32, f32) -> T) -> Vec<T> { (0..TEX * TEX).map(|i| f(i, ((i % TEX) as f32 + 0.5) / TEX as f32, ((i / TEX) as f32 + 0.5) / TEX as f32)).collect() }
+/// 1 if so, 0 if not.
+fn on(b: bool) -> f32 { b as i32 as f32 }
+
+/// Bricks along and courses up one tile of the brick layers, and how far a course is shifted along. The shader knows these too.
+const BOND: (f32, f32) = (7.0, 10.0);
+fn shift(row: f32) -> f32 { 0.5 * row.rem_euclid(2.0) + 0.1 * (row.rem_euclid(10.0) * 2.4).sin() }
+
+/// Bare hollow clay bricks, 28 by 19 cm, grooved along their length, in thick grey mortar that was never pointed.
+fn bricks(odd: bool) -> Vec<Px> {
+    let (sq, coarse, fine, smear, lump) = (field(26, 34, 3, 201), field(48, 64, 3, 202), grain(1, 203), even(field(5, 9, 4, 204)), field(12, 12, 4, 205));
+    let sd = if odd { 60 } else { 40 };
+    each(|i, u, v| {
+        let ry = v * BOND.1; let row = ry.floor(); let x = u * BOND.0 + shift(row); let col = x.floor();
+        let (cx, cy) = ((col as i32).rem_euclid(7), row as i32); let id = |k: u32| hash(cx, cy, sd + k);
+        let (mx, my) = ((x - col - 0.5) * 0.2857, (ry - row - 0.5) * 0.2); // metres from the middle of the brick
+        let (px, py) = (mx + (id(1) - 0.5) * 0.004, my + mx * (id(2) - 0.5) * 0.035 + (id(3) - 0.5) * 0.004);
+        // how far the mortar has been squeezed out over each side of the brick; along the top it sags down over the face
+        let (s, g, f) = (sq[i], coarse[i], fine[i]); let q = sstep(0.42, 0.72, s); let chip = sstep(0.72, 0.8, lump[i] + id(4) * if odd { 0.3 } else { 0.2 } - 0.12);
+        let side = 0.1365 - px.abs() - q * 0.007 - (g - 0.5) * 0.004;
+        let (top, low) = (0.092 - py - sstep(0.5, 0.75, s) * 0.016 - (g - 0.5) * 0.004, 0.093 + py - q * 0.004 - (g - 0.5) * 0.004);
+        let inside = side.min(top).min(low); let brick = sstep(-0.0015, 0.0025, inside - chip * sstep(0.03, 0.0, inside) * 0.02);
+        // the clay: pale orange to dusty red, one end often baked paler than the other
+        let bake = 0.5 + (px / 0.14) * (id(6) - 0.5) * 1.4;
+        let clay = mix3([0.755, 0.55, 0.445], [0.665, 0.445, 0.36], (id(5) * 0.6 + bake * 0.4 + (lump[i] - 0.5) * 0.5).clamp(0.0, 1.0));
+        let k = 0.9 + id(7) * 0.13 + (g - 0.5) * 0.16 + (f - 0.5) * 0.16;
+        let gy = (py + 0.095) / 0.19 * 10.0; let groove = sstep(0.24, 0.06, (gy - gy.floor() - 0.5).abs()) * sstep(0.004, 0.012, inside) * (0.55 + 0.45 * id(8));
+        let mut rgb = mul3(clay, k * (1.0 - groove * 0.14)); let mut h = 0.5 - groove * 0.17 + (g - 0.5) * 0.12 + (f - 0.5) * 0.1 - sstep(0.008, 0.0, inside) * 0.12; let mut dark = 0.0;
+        // a few were laid the wrong way round, holes to the front, or have had a corner of their face knocked off
+        let kind = id(9); let (holes, broken) = (kind < if odd { 0.1 } else { 0.007 }, kind > if odd { 0.93 } else { 0.993 });
+        if holes || broken {
+            let (hx, hy) = if holes { (px / 0.0665, py / 0.088) } else { (px / 0.3 + 0.5, py / 0.0475) }; let (fx, fy) = (hx - hx.floor() - 0.5, hy - hy.floor() - 0.5);
+            let r = if holes { ((fx / 0.36).abs().powi(4) + (fy / 0.38).abs().powi(4)).powf(0.25) } else { fy.abs() / 0.36 };
+            let from = ((px - 0.09 * (id(11) - 0.5).signum()) / 0.07).hypot((py - 0.05 * (id(12) - 0.5).signum()) / 0.065);
+            let gone = if holes { 1.0 } else { sstep(0.0, 0.08, 1.0 - from + (lump[i] - 0.5) * 1.6 + (g - 0.5) * 0.7) };
+            let hole = sstep(1.05, 0.88, r + (g - 0.5) * 0.12) * sstep(0.008, 0.016, inside) * gone;
+            rgb = mix3(mul3(clay, k * (1.0 - gone * 0.06)), [0.13, 0.075, 0.055], hole); h = mix(h, 0.34, gone * 0.8) - hole * 0.6; dark = hole;
+        }
+        // cement: smeared over the faces with the trowel, and in the joints
+        let grey = mul3([0.655, 0.63, 0.59], 0.82 + g * 0.26 + (f - 0.5) * 0.26 + (s - 0.5) * 0.14);
+        let film = sstep(0.8, 0.97, smear[i] + (g - 0.5) * 0.3 + (id(10) - 0.5) * if odd { 0.25 } else { 0.12 }) * 0.6 * (1.0 - dark);
+        rgb = mix3(rgb, grey, film); h += film * (f - 0.4) * 0.12;
+        let mh = 0.3 + q * 0.42 + (g - 0.5) * 0.4 + (f - 0.5) * 0.34;
+        Px { rgb: mix3(grey, rgb, brick), h: mix(mh, h, brick), rough: 0.93 - brick * 0.05, a: (1.0 - brick) * sstep(0.6, 0.3, q) + dark * brick }
+    })
+}
+
+/// One material layer; most tiles cover two metres. The spare number says how soon the paint comes off here (doors, shutters, corrugated and flat
+/// iron), what keeps its own colour (grout and, on far-away houses, everything but the wall; above a half it also lights up at night), or where dirt settles.
+fn layer(l: u8) -> Vec<Px> {
+    match l {
+        L_PLASTER => {
+            let (wave, mid, fine, dust, cr) = (field(4, 3, 4, 1), field(18, 18, 3, 2), grain(1, 3), field(5, 5, 4, 4), cracks(7, 300.0, 0.8, 5));
+            each(|i, u, v| {
+                // strokes of the roller, each a little fatter or thinner than the one beside it
+                let x = u * 9.0 + (mid[i] - 0.5) * 0.14; let b = x.floor(); let y = v * 2.0 + hash(b as i32 % 9, 1, 6); let up = sstep(0.44, 0.5, (y.fract() - 0.5).abs());
+                let stroke = mix(hash(b as i32 % 9, y as i32 % 2, 7), 0.5, up) - 0.5; let ridge = sstep(0.06, 0.0, 0.5 - (x - b - 0.5).abs());
+                let c = 0.925 + stroke * 0.035 + (dust[i] - 0.5) * 0.06 + (mid[i] - 0.5) * 0.05 + (fine[i] - 0.5) * 0.06;
+                Px { rgb: [c, c * 0.998, c * 0.99], h: wave[i] * 2.2 + mid[i] * 0.55 + fine[i] * 0.16 + ridge * 0.05 - cr[i] * 0.4, rough: 0.84 + dust[i] * 0.12 - stroke * 0.06, a: cr[i] }
+            })
+        }
+        L_BRICK | L_BRICK2 => bricks(l == L_BRICK2),
+        L_RENDER => {
+            let (wave, mid, fine, patch, arc, cr) = (field(5, 5, 4, 11), field(22, 22, 3, 12), grain(1, 13), field(4, 4, 5, 14), field(6, 40, 3, 15), cracks(5, 200.0, 0.9, 16));
+            each(|i, _, _| {
+                let c = 0.64 + (patch[i] - 0.5) * 0.12 + (mid[i] - 0.5) * 0.12 + (fine[i] - 0.5) * 0.22 + (arc[i] - 0.5) * 0.07 - cr[i] * 0.2;
+                Px { rgb: [c, c * 0.968, c * 0.905], h: wave[i] * 2.0 + mid[i] * 0.7 + fine[i] * 0.4 + arc[i] * 0.35 - cr[i] * 0.4, rough: 0.94, a: cr[i] }
+            })
+        }
+        L_CONC => {
+            // cast between boards: their grain, the fins of cement between them, a few air bubbles
+            let (ring, blot, fine, wob, pit) = (field(5, 90, 3, 21), field(4, 5, 5, 22), grain(1, 23), field(6, 6, 2, 24), Cells::new(30, 30, 0.95, 25));
+            each(|i, u, v| {
+                let y = v * 9.0 + (wob[i] - 0.5) * 0.06; let b = y.floor(); let x = u * 2.0 + hash(b as i32 % 9, 2, 26); let id = hash(b as i32 % 9, x as i32 % 2, 27);
+                let seam = sstep(0.045, 0.0, 0.5 - (y - b - 0.5).abs()).max(sstep(0.012, 0.0, 0.5 - (x.fract() - 0.5).abs()) * 0.8);
+                let p = pit.at(u, v); let hole = sstep(1.2, 0.7, (p.1 + (fine[i] - 0.5) * 0.12) / (0.07 + 0.7 * (p.2 - 0.84))) * on(p.2 > 0.84);
+                let c = 0.65 + (id - 0.5) * 0.075 + (blot[i] - 0.5) * 0.13 + (ring[i] - 0.5) * 0.12 + (fine[i] - 0.5) * 0.12 - hole * 0.2 - seam * 0.055;
+                Px { rgb: [c, c * 0.985, c * 0.95], h: (id - 0.5) * 0.35 + ring[i] * 0.7 + fine[i] * 0.2 + seam * 0.5 - hole * 0.7, rough: 0.86 - blot[i] * 0.08, a: hole.max(seam * 0.5) }
+            })
+        }
+        L_SLAB => {
+            // floated by hand, trodden smooth, with the gravel coming through here and there
+            let (wave, mid, fine, stain, bare) = (field(5, 5, 4, 31), field(20, 20, 4, 32), grain(1, 33), field(5, 5, 5, 34), even(field(6, 6, 4, 35)));
+            let (swirl, cr, peb) = (field(8, 30, 3, 36), cracks(6, 260.0, 0.9, 37), Cells::new(84, 84, 0.95, 38));
+            each(|i, u, v| {
+                let p = peb.at(u, v); let open = sstep(0.8, 0.95, bare[i] + (mid[i] - 0.5) * 0.3); let stone = sstep(0.06, 0.2, p.0) * open * on(p.2 > 0.35);
+                let c = 0.66 + (stain[i] - 0.5) * 0.14 + (mid[i] - 0.5) * 0.1 + (fine[i] - 0.5) * 0.14 + (swirl[i] - 0.5) * 0.05 - open * 0.04 + stone * (p.2 - 0.6) * 0.26 - cr[i] * 0.22;
+                let h = wave[i] * 1.7 + mid[i] * 0.45 + fine[i] * 0.22 + swirl[i] * 0.2 + stone * 0.3 - open * 0.1 - cr[i] * 0.5;
+                Px { rgb: [c, c * (0.978 - stone * (1.0 - p.2) * 0.03), c * (0.935 - stone * (1.0 - p.2) * 0.05)], h, rough: 0.8 + open * 0.14 - stain[i] * 0.14, a: cr[i] }
+            })
+        }
+        L_GROUND => {
+            // asphalt gone grey; six metres to a tile, so a texel is a pebble
+            let (wave, mid, fine, worn, speck, cr) = (field(6, 6, 4, 41), field(40, 40, 3, 42), grain(2, 43), field(6, 6, 5, 44), grain(0, 45), cracks(9, 420.0, 0.8, 46));
+            let (net, gate) = (Cells::new(34, 34, 0.9, 47), even(field(4, 4, 3, 48)));
+            each(|i, u, v| {
+                let e = net.at(u + (mid[i] - 0.5) * 0.012, v + (fine[i] - 0.5) * 0.006); let k = cr[i].max(sstep(0.035, 0.0, e.0) * sstep(0.84, 0.94, gate[i]) * 0.7);
+                let c = 0.5 + (worn[i] - 0.5) * 0.12 + (mid[i] - 0.5) * 0.1 + (fine[i] - 0.5) * 0.1 + (speck[i] - 0.5) * 0.2 - k * 0.12;
+                Px { rgb: [c, c * 0.985, c * 0.955], h: wave[i] * 1.2 + mid[i] * 0.4 + fine[i] * 0.3 + speck[i] * 0.2 - k * 0.6, rough: 0.9 - worn[i] * 0.1, a: k }
+            })
+        }
+        L_SETT => {
+            let (mid, fine, wob) = (field(24, 24, 3, 51), grain(1, 52), field(9, 9, 2, 53));
+            each(|i, u, v| {
+                let y = v * 15.0 + (wob[i] - 0.5) * 0.35; let row = y.floor(); let r = (row as i32).rem_euclid(15);
+                let x = u * 10.0 + hash(r, 0, 54) + (wob[(i + 9000) % wob.len()] - 0.5) * 0.3; let col = x.floor(); let id = |k: u32| hash((col as i32).rem_euclid(10), r, 55 + k);
+                let (px, py) = ((x - col - 0.5) * 2.0 / (0.96 - id(1) * 0.1), (y - row - 0.5) * 2.0 / (0.94 - id(2) * 0.1)); let d = (px.abs().powi(5) + py.abs().powi(5)).powf(0.2) + (mid[i] - 0.5) * 0.22;
+                let stone = sstep(1.03, 0.9, d); let k = 0.78 + id(3) * 0.3 + (fine[i] - 0.5) * 0.34 + (mid[i] - 0.5) * 0.14;
+                let rock = mul3(mix3([0.52, 0.515, 0.505], if id(4) > 0.8 { [0.53, 0.49, 0.47] } else { [0.47, 0.475, 0.485] }, id(5)), k); let dirt = mul3([0.32, 0.295, 0.255], 0.8 + fine[i] * 0.4);
+                let h = stone * (1.35 - d.clamp(0.0, 1.0).powi(4) * 0.75) + (fine[i] - 0.5) * 0.24 + (id(6) - 0.5) * 0.3;
+                Px { rgb: mix3(dirt, rock, stone), h, rough: mix(0.98, 0.62 + fine[i] * 0.25, stone), a: 1.0 - stone }
+            })
+        }
+        L_CORR => {
+            // sheets with an overlap down one side and across the end, nailed through the crests; the paint goes first along the edges and under the nails
+            let (rust, fine, run, fade, dent) = (field(10, 8, 5, 61), grain(1, 62), field(48, 3, 3, 63), field(4, 5, 4, 64), field(5, 5, 3, 65));
+            let nail = |u: f32, v: f32| { let p = u * 22.0 + 0.25; ((p.fract() - 0.5).abs() / 22.0 + on(p as i32 % 4 != 1), ((v * 2.0 + 0.94).fract() - 0.5) * 0.5) };
+            let lap = |u: f32, v: f32| (1.0 - v + 0.015 * hash((u * 2.0) as i32, 0, 66)).fract();
+            let gone = even(each(|i, u, v| {
+                let (nx, ny) = nail(u, v); let weep = sstep(0.009, 0.002, nx) * sstep(-0.22, -0.01, ny) * on(ny < 0.0); let edge = sstep(0.05, 0.0, lap(u, v)).max(sstep(0.03, 0.0, (u * 2.0).fract()) * 0.8);
+                rust[i] + edge * 0.12 + weep * 0.1 + (run[i] - 0.5) * 0.28 + (fine[i] - 0.5) * 0.08 - 0.015 * (u * 22.0 * TAU).sin()
+            }));
+            each(|i, u, v| {
+                let wave = 0.5 + 0.5 * (u * 22.0 * TAU).sin(); let (nx, ny) = nail(u, v); let head = sstep(0.0065, 0.0045, nx.hypot(ny));
+                let c = 0.85 * (0.86 + fade[i] * 0.2 + (run[i] - 0.5) * 0.16 + (fine[i] - 0.5) * 0.06 - head * 0.3);
+                Px { rgb: grey(c), h: wave + (dent[i] - 0.5) * 1.6 + sstep(0.0, 0.012, lap(u, v)) * 0.35 + head * 0.5, rough: 0.55 + fade[i] * 0.15, a: gone[i] }
+            })
+        }
+        L_WOOD => {
+            // boards of uneven width, butted here and there, nailed at the ends
+            let (long, hair, mid) = (field(3, 60, 3, 71), field(9, 128, 3, 72), field(7, 26, 3, 73)); let cut = [0.0, 0.135, 0.235, 0.37, 0.485, 0.6, 0.72, 0.815, 0.93, 1.0];
+            each(|i, u, v| {
+                let b = (0..9).find(|&b| v < cut[b + 1]).unwrap_or(8); let id = |k: u32| hash(b as i32, 0, 74 + k); let w = cut[b + 1] - cut[b]; let y = (v - cut[b]) / w; let e = y.min(1.0 - y) * w;
+                let (x, half) = ((u + id(1)).fract(), 0.35 + id(2) * 0.3); let second = x > half; let butt = if second { (x - half).min(1.0 - x) } else { x.min(half - x) };
+                let gap = sstep(0.0045, 0.0012, e + (mid[i] - 0.5) * 0.004).max(sstep(0.003, 0.001, butt)); let tone = hash(b as i32, second as i32, 90);
+                let away = (u - id(3)).abs(); let knot = sstep(0.05, 0.0, (away.min(1.0 - away) * 2.4).hypot((y - 0.3 - id(4) * 0.4) * w * 6.0)) * on(id(5) > 0.45);
+                let ring = (((y - 0.5) * (5.0 + id(6) * 5.0) + (mid[i] - 0.5) * 4.0 + knot * 3.0) * TAU).sin() * 0.5 + 0.5; let nail = sstep(0.0042, 0.0025, (butt - 0.017).hypot((y - 0.5).abs() * w - w * 0.27));
+                let k = 0.82 + tone * 0.26 + (long[i] - 0.5) * 0.24 + (hair[i] - 0.5) * 0.28 - ring * 0.07 - knot * 0.3; let old = sstep(0.45, 0.7, mid[i] + (tone - 0.5) * 0.3) * 0.4;
+                let c = mul3(mix3([0.575, 0.43, 0.285], [0.53, 0.49, 0.43], old), k * (1.0 - gap * 0.8) * (1.0 - nail * 0.55));
+                Px { rgb: c, h: hair[i] * 0.35 + long[i] * 0.25 + (1.0 - gap) * 0.9 + (tone - 0.5) * 0.3 - knot * 0.15 - nail * 0.2, rough: 0.78 + hair[i] * 0.1, a: 0.0 }
+            })
+        }
+        L_SAND => {
+            let (dune, mid, fine, scuff, peb) = (field(6, 6, 5, 81), field(30, 30, 3, 82), grain(1, 83), field(18, 9, 3, 84), Cells::new(64, 64, 0.95, 85));
+            each(|i, u, v| {
+                let p = peb.at(u, v); let stone = sstep(0.24, 0.1, p.1 + (fine[i] - 0.5) * 0.1) * on(p.2 > 0.94); let dip = sstep(0.62, 0.72, scuff[i]) * 0.5;
+                let k = 0.9 + (dune[i] - 0.5) * 0.2 + (mid[i] - 0.5) * 0.12 + (fine[i] - 0.5) * 0.2 - dip * 0.1 + stone * (p.2 - 0.97) * 3.0;
+                Px { rgb: mul3(mix3([0.72, 0.63, 0.47], [0.74, 0.68, 0.56], dune[i]), k), h: dune[i] * 1.4 + mid[i] * 0.5 + fine[i] * 0.3 - dip * 0.6 + stone * 0.4, rough: 1.0, a: 0.0 }
+            })
+        }
+        L_METAL => {
+            let (n, s, w) = (field(32, 32, 3, 71), grain(0, 91), field(6, 128, 3, 92));
+            each(|i, _, _| Px { rgb: grey(0.965 + (n[i] - 0.5) * 0.05 + (w[i] - 0.5) * 0.05), h: n[i] * 0.15 + s[i] * 0.03 + w[i] * 0.08, rough: 0.36 + n[i] * 0.1, a: 0.0 })
+        }
+        L_RUST => {
+            let (n, m, f) = (field(12, 12, 5, 101), field(36, 36, 3, 102), grain(1, 103));
+            each(|i, _, _| {
+                let t = (n[i] * 0.6 + m[i] * 0.4 - 0.5) * 1.9 + 0.5;
+                Px { rgb: mul3(mix3([0.27, 0.15, 0.1], [0.56, 0.33, 0.2], t.clamp(0.0, 1.0)), 0.85 + f[i] * 0.3), h: m[i] * 0.7 + f[i] * 0.35, rough: 0.92, a: 0.0 }
+            })
+        }
+        L_FABRIC => {
+            let (fold, crease, soft) = (field(7, 2, 3, 111), field(14, 10, 4, 112), field(4, 4, 3, 113));
+            each(|i, u, v| {
+                let w = (u * TAU * 128.0).sin() * (v * TAU * 128.0).sin(); let c = 0.9 + w * 0.03 + (soft[i] - 0.5) * 0.1 + (fold[i] - 0.5) * 0.1; let ridge = 1.0 - (crease[i] * 2.0 - 1.0).abs() * 3.0;
+                Px { rgb: grey(c), h: fold[i] * 5.0 + crease[i] * 1.6 + ridge.max(0.0) * 0.12 + w * 0.12, rough: 0.95, a: 0.0 }
+            })
+        }
+        L_HILL => hill(),
+        L_DOOR => {
+            // six panels in a frame, painted more often than cleaned
+            let (n, hair, chip) = (field(8, 8, 4, 121), field(60, 5, 3, 122), field(14, 20, 4, 123));
+            let panel = |u: f32, v: f32| { let (lo, hi) = if v < 0.36 { (0.09, 0.36) } else if v < 0.72 { (0.41, 0.7) } else { (0.75, 0.93) }; ((0.31 - ((u * 2.0).fract() - 0.5).abs()) * 0.45).min((v - lo).min(hi - v) * 2.1) };
+            let gone = even(each(|i, u, v| chip[i] + sstep(0.12, 0.0, v) * 0.1 + sstep(0.03, 0.0, u.min(1.0 - u)) * 0.05 - sstep(0.05, 0.075, panel(u, v)) * 0.03));
+            each(|i, u, v| {
+                let e = panel(u, v); let (rim, inn) = (sstep(0.0, 0.012, e) * sstep(0.036, 0.02, e), sstep(0.05, 0.075, e)); let foot = sstep(0.12, 0.0, v); let hand = sstep(0.16, 0.0, (u - 0.86).hypot((v - 0.49) * 2.2));
+                let c = 0.88 + (n[i] - 0.5) * 0.16 + (hair[i] - 0.5) * 0.1 - rim * 0.12 - foot * 0.16 - hand * 0.12;
+                Px { rgb: grey(c), h: 0.6 - rim * 0.55 + inn * 0.12 + hair[i] * 0.12, rough: 0.52 + n[i] * 0.2, a: gone[i] }
+            })
+        }
+        L_SHUTTER => {
+            let (dent, run, fine, rust, fade) = (field(5, 6, 3, 131), field(60, 3, 3, 132), grain(1, 133), field(16, 14, 5, 134), field(4, 4, 4, 135));
+            let lip = |v: f32| sstep(0.1, 0.0, (v * 24.0).fract()); let gone = even(each(|i, _, v| rust[i] + lip(v) * 0.04 + (run[i] - 0.5) * 0.2));
+            each(|i, _, v| {
+                let curl = (1.0 - ((v * 24.0).fract() * 2.0 - 1.0).powi(2)).max(0.0).sqrt(); let lip = lip(v);
+                let c = 0.7 + curl * 0.05 - lip * 0.2 + (fade[i] - 0.5) * 0.16 + (run[i] - 0.5) * 0.14 + (fine[i] - 0.5) * 0.05;
+                Px { rgb: grey(c), h: curl * 0.9 - lip * 0.3 + (dent[i] - 0.5) * 2.6 + fine[i] * 0.05, rough: 0.5 + run[i] * 0.16, a: gone[i] }
+            })
+        }
+        L_IRON => {
+            let (n, fine, rust, run, dent) = (field(6, 6, 4, 141), grain(1, 142), field(16, 12, 5, 143), field(50, 4, 3, 144), field(4, 4, 3, 145));
+            let gone = even(each(|i, _, _| rust[i] + (run[i] - 0.5) * 0.2));
+            each(|i, _, _| Px { rgb: grey(0.9 + (n[i] - 0.5) * 0.14 + (run[i] - 0.5) * 0.1 + (fine[i] - 0.5) * 0.05), h: dent[i] * 1.6 + fine[i] * 0.1, rough: 0.46 + n[i] * 0.16, a: gone[i] })
+        }
+        L_GRASS => {
+            let (n, m, f, tuft) = (field(6, 6, 5, 151), field(26, 26, 3, 152), grain(1, 153), Cells::new(26, 26, 0.95, 154));
+            each(|i, u, v| {
+                let t = tuft.at(u, v); let bush = sstep(0.55, 0.2, t.1) * on(t.2 > 0.45); let dry = sstep(0.4, 0.62, n[i]);
+                let c = mix3(mix3([0.27, 0.36, 0.17], [0.47, 0.43, 0.25], dry), mix3([0.17, 0.28, 0.11], [0.26, 0.36, 0.14], t.2), bush * 0.85);
+                Px { rgb: mul3(c, 0.72 + m[i] * 0.3 + f[i] * 0.26), h: m[i] * 0.6 + f[i] * 0.4 + bush * 1.2, rough: 1.0, a: 0.0 }
+            })
+        }
+        L_TILES => {
+            // glazed fifteen-centimetre squares, none quite flat, with the odd corner knocked off
+            let (glaze, fine, grime, chip) = (field(9, 9, 4, 161), grain(1, 162), field(5, 5, 4, 163), field(40, 40, 3, 164));
+            each(|i, u, v| {
+                let (x, y) = (u * 13.0, v * 13.0); let (cx, cy) = (x.floor(), y.floor()); let id = |k: u32| hash(cx as i32, cy as i32, 165 + k); let (fx, fy) = (x - cx - 0.5, y - cy - 0.5);
+                let corner = (fx - 0.5 * (id(2) - 0.5).signum()).hypot(fy - 0.5 * (id(6) - 0.5).signum()); let gone = on(id(1) > 0.97) * sstep(0.34, 0.28, corner + (chip[i] - 0.5) * 0.4);
+                let e = (0.5 - fx.abs()).min(0.5 - fy.abs()); let tile = sstep(0.012, 0.03, e) * (1.0 - gone); let lip = sstep(0.1, 0.03, e);
+                let c = 0.9 + (id(3) - 0.5) * 0.09 + (glaze[i] - 0.5) * 0.07 + lip * 0.02; let grout = mul3([0.62, 0.6, 0.56], 0.75 + grime[i] * 0.35 + (fine[i] - 0.5) * 0.2);
+                let h = tile * (0.9 - lip * lip * 0.5) + (fx * (id(4) - 0.5) + fy * (id(5) - 0.5)) * 0.9 * tile + (glaze[i] - 0.5) * 0.25 + (1.0 - tile) * fine[i] * 0.2;
+                Px { rgb: mix3(grout, [c, c, c * 0.985], tile), h, rough: mix(0.92, 0.13 + glaze[i] * 0.08 + grime[i] * 0.06, tile), a: 1.0 - tile }
+            })
+        }
+        L_MOSAIC => {
+            // small limestone and basalt cubes, laid by eye in waves two metres long
+            let (fine, mid, stones) = (grain(1, 171), field(5, 5, 4, 172), Cells::new(38, 38, 0.62, 173));
+            each(|i, u, v| {
+                let (e, _, id, cx, cy) = stones.at(u, v); let black = on((cy * 2.0 + 0.27 * (cx * TAU).sin()).rem_euclid(1.0) < 0.44); let s = sstep(0.03, 0.1, e);
+                let c = mul3(mix3([0.78, 0.755, 0.695], [0.225, 0.222, 0.225], black), 0.86 + id * 0.24 + (fine[i] - 0.5) * 0.14 + (mid[i] - 0.5) * 0.12);
+                let h = s * (0.8 + sstep(0.0, 0.3, e) * 0.25 + (id - 0.5) * 0.3) + fine[i] * 0.1;
+                Px { rgb: mix3(mul3([0.44, 0.4, 0.34], 0.8 + fine[i] * 0.4), c, s), h, rough: mix(0.95, 0.42 + fine[i] * 0.2 + id * 0.1, s), a: 1.0 - s }
+            })
+        }
+        L_LEAF => leaves(),
+        L_BARK => {
+            // long plates with fissures between them, and a little moss
+            let (warp, fine, moss, plate) = (field(9, 6, 3, 192), grain(1, 193), field(5, 4, 4, 194), Cells::new(20, 6, 0.9, 191));
+            each(|i, u, v| {
+                let p = plate.at(u + (warp[i] - 0.5) * 0.05, v + (warp[(i + 7000) % warp.len()] - 0.5) * 0.12); let deep = sstep(0.2, 0.02, p.0 + (fine[i] - 0.5) * 0.12);
+                let c = 0.84 + (p.2 - 0.5) * 0.2 + (fine[i] - 0.5) * 0.24 + (warp[i] - 0.5) * 0.2 - deep * 0.4;
+                let h = (1.0 - deep) * (0.8 + p.0 * 0.7) + (p.2 - 0.5) * 0.5 + fine[i] * 0.3;
+                Px { rgb: mix3([c, c * 0.96, c * 0.9], [c * 0.72, c * 0.82, c * 0.55], sstep(0.58, 0.72, moss[i]) * 0.35), h, rough: 0.95, a: 0.0 }
+            })
+        }
+        L_GRAIN => {
+            let (a, b, pits) = (grain(1, 211), grain(6, 212), Cells::new(60, 60, 0.95, 213));
+            each(|i, u, v| { let p = pits.at(u, v); let h = 0.5 + (a[i] - 0.5) * 0.9 + (b[i] - 0.5) * 1.2 - sstep(0.26, 0.1, p.1) * on(p.2 > 0.85) * 0.35; Px { rgb: grey(h), h, rough: 1.0, a: 1.0 } })
+        }
+        L_WEAR => {
+            // rain running down, threads of drips, chips and, in the spare number, moss. Four plain noises go where the others keep their normals
+            let (run, thin, slow, chip, big, moss) = (field(28, 1, 3, 221), field(110, 2, 2, 222), field(9, 1, 2, 223), field(20, 20, 5, 224), field(5, 5, 4, 225), field(13, 13, 5, 226));
+            let (run, chip, moss) = (even(each(|i, _, _| run[i] * 0.5 + thin[i] * 0.22 + slow[i] * 0.28)), even(each(|i, _, _| chip[i] * 0.7 + big[i] * 0.3)), even(moss));
+            each(|i, _, _| Px { rgb: [run[i], thin[i], chip[i]], h: 0.0, rough: 0.0, a: moss[i] })
+        }
+        _ => each(|_, _, _| Px { rgb: grey(1.0), h: 0.5, rough: 0.5, a: 0.0 }),
+    }
+}
+/// Far-away houses: four bays by four storeys, three metres each, no two alike. The shader starts every face at another bay.
+fn hill() -> Vec<Px> {
+    let (n, fine, patch, run) = (field(12, 12, 4, 101), grain(1, 102), even(field(6, 6, 5, 103)), field(70, 5, 2, 104));
+    each(|i, u, v| {
+        let (x, y) = (u * 4.0, v * 4.0); let (bay, st) = (x.floor(), y.floor()); let id = |k: u32| hash(bay as i32, st as i32, 105 + k); let (fx, fy) = ((x - bay) * 3.0, (y - st) * 3.0); // metres
+        // which hole is this in, and how far from its edge
+        let kind = id(0); let two = kind > 0.3 && kind < 0.46; let lx = if two { (fx - 1.5).abs() - 0.62 } else { fx - 1.5 - (id(1) - 0.5) * 0.7 };
+        let (hw, y0, hh) = if kind < 0.2 { (0.0, 0.0, 0.0) } else if two { (0.32, 1.1, 1.0) } else if kind < 0.7 { (0.42 + id(2) * 0.2, 1.0, 1.15) } else if kind < 0.86 { (0.75 + id(2) * 0.25, 0.95, 1.05) } else { (0.42, 0.05, 2.1) };
+        let e = (hw - lx.abs()).min(fy - y0).min(y0 + hh - fy); let sill = fy < y0 && fy > y0 - 0.16 && lx.abs() < hw + 0.12 && y0 > 0.5;
+        let wall = 0.9 + (n[i] - 0.5) * 0.2 + (fine[i] - 0.5) * 0.12 + (run[i] - 0.5) * 0.12 * sstep(0.6, 2.8, fy) - sstep(0.7, 0.0, fy) * 0.1; let bare = sstep(0.8, 0.86, patch[i]);
+        let course = (fy * 5.0).floor(); let joint = on((fy * 5.0).fract() < 0.16 || (fx * 3.4 + course * 0.5).fract() < 0.09); // bricks look out where the plaster is gone
+        let clay = mix3(mul3([0.6, 0.41, 0.33], 0.82 + fine[i] * 0.2 + hash((fx * 3.4 + course * 0.5) as i32, course as i32, 110) * 0.2), [0.55, 0.52, 0.48], joint * 0.6);
+        let own = |rgb: [f32; 3], h: f32, rough: f32| Px { rgb, h, rough, a: 0.5 };
+        if fy > 2.82 { return own(grey(0.6 + (n[i] - 0.5) * 0.2), 0.75, 0.9); }
+        if sill { return own(grey(0.62), 0.8, 0.9); }
+        if hw <= 0.0 || e <= 0.0 { return Px { rgb: mul3(mix3(grey(wall), clay, bare), 1.0 - on(hw > 0.0 && e > -0.09) * 0.1), h: 0.6, rough: 0.92, a: bare * 0.5 }; }
+        let (what, door) = (id(3), kind >= 0.86);
+        if what < 0.16 { return own(mul3(clay, 0.95), 0.45, 0.9); } // bricked up
+        if what < 0.36 || door { let s = (if door { fx } else { fy } * 9.0).fract(); return own(mul3([[0.45, 0.31, 0.22], [0.33, 0.45, 0.4], [0.36, 0.42, 0.5]][(id(4) * 2.99) as usize], 0.8 + s * 0.35), 0.35, 0.7); }
+        if e < 0.07 || (lx.abs() < 0.035 && hw > 0.35) { return own(grey(0.72), 0.3, 0.6); }
+        // a curtain, or just the dark; a good half of them light up at night
+        Px { rgb: if what > 0.72 { [0.5, 0.45, 0.38] } else { [0.1, 0.115, 0.13] }, h: 0.1, rough: 0.16, a: if id(5) < 0.55 { 1.0 } else { 0.5 } }
+    })
+}
+/// Overlapping leaves, painted one on top of the other from the back of the bush to the front.
+fn leaves() -> Vec<Px> {
+    let fine = grain(1, 181); let mut out = each(|i, _, _| Px { rgb: grey(0.2 + fine[i] * 0.08), h: 0.0, rough: 0.9, a: 0.0 }); let count = 640;
+    for n in 0..count {
+        let r = |k: i32| hash(n, k, 182); let (cx, cy, a, l) = (r(0) * 512.0, r(1) * 512.0, r(2) * TAU, 24.0 + r(3) * 18.0); let (w, front, tone) = (l * (0.36 + r(4) * 0.14), n as f32 / count as f32, r(5)); let (s, c) = a.sin_cos();
+        for y in (cy - l) as i32..=(cy + l) as i32 { for x in (cx - l) as i32..=(cx + l) as i32 {
+            let (dx, dy) = (x as f32 - cx, y as f32 - cy); let (t, q) = ((dx * c + dy * s) / l, (dy * c - dx * s) / w); if t.abs() >= 1.0 { continue; }
+            let half = (1.0 - t * t).powf(0.8) * (1.0 - t * 0.25); let cov = ((half - q.abs()) * w * 0.7 + 0.5).clamp(0.0, 1.0); if cov <= 0.0 { continue; }
+            let o = &mut out[wrap(y as f32) * TEX + wrap(x as f32)]; let f = fine[wrap(y as f32) * TEX + wrap(x as f32)];
+            let rib = sstep(0.09, 0.02, q.abs()); let vein = sstep(0.8, 1.0, ((t * 7.0 - q.abs() * 2.4) * TAU).sin()) * 0.5;
+            let k = (0.42 + front * 0.5) * (0.88 + tone * 0.24) * (1.0 - sstep(0.75, 1.0, q.abs() / half) * 0.16) * (0.94 + f * 0.12) * (1.0 + rib * 0.16 + vein * 0.05);
+            o.rgb = mix3(o.rgb, mul3(mix3([1.0, 1.0, 0.92], [1.0, 0.94, 0.62], tone * tone), k), cov); o.h = mix(o.h, front * 2.4 + (1.0 - q * q) * 0.5 - rib * 0.22 + t * 0.35, cov); o.rough = 0.52 + tone * 0.16;
+        } }
+    }
+    out
+}
 fn bump(layer: u8) -> f32 {
-    match layer { L_BRICK => 3.8, L_CORR => 2.6, L_GROUND => 1.7, L_WOOD => 3.0, L_PLASTER => 1.2, L_CONC => 1.8, L_SAND => 3.0, L_SHUTTER => 3.5, L_DOOR => 3.0, L_HILL => 2.0, L_FABRIC => 1.2, L_FLAT => 0.0, _ => 1.5 }
+    match layer {
+        L_BRICK | L_BRICK2 | L_SHUTTER => 1.5, L_CORR | L_DOOR => 2.6, L_GROUND | L_SLAB => 0.8, L_WOOD => 2.2, L_PLASTER => 0.75, L_CONC | L_FABRIC => 1.0, L_RENDER => 0.9, L_SETT => 1.7, L_SAND | L_LEAF => 1.3,
+        L_IRON | L_TILES | L_BARK => 1.6, L_HILL => 2.0, L_MOSAIC => 1.2, L_GRAIN => 0.7, L_FLAT => 0.0, _ => 1.5,
+    }
 }
 
 pub struct Materials { pub albedo: Vec<Vec<u8>>, pub nr: Vec<Vec<u8>> }
-fn srgb(c: f32) -> u8 { (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8 }
+fn byte(c: f32) -> u8 { (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8 }
 
-/// Albedo (sRGB, alpha = night window mask) and normal.xy / roughness / height for every layer. One thread per layer.
+/// Albedo (sRGB, and the spare number) and normal.xy / roughness / height for every layer. One thread per layer.
 pub fn build_materials() -> Materials {
     let n = TEX;
     let layers: Vec<(Vec<u8>, Vec<u8>)> = std::thread::scope(|s| {
         let hs: Vec<_> = (0..LAYERS as u8).map(|l| s.spawn(move || {
-            let (mut al, mut nr, mut ht) = (vec![0u8; n * n * 4], vec![0u8; n * n * 4], vec![0f32; n * n]);
-            for y in 0..n { for x in 0..n {
-                let p = layer_px(l, (x as f32 + 0.5) / n as f32, 1.0 - (y as f32 + 0.5) / n as f32);
-                let i = (y * n + x) * 4;
-                al[i] = srgb(p.rgb[0]); al[i + 1] = srgb(p.rgb[1]); al[i + 2] = srgb(p.rgb[2]); al[i + 3] = srgb(p.a);
-                nr[i + 2] = srgb(p.rough); nr[i + 3] = srgb(p.h);
-                ht[y * n + x] = p.h;
-            } }
-            let k = bump(l);
-            for y in 0..n { for x in 0..n {
-                let g = |xx: usize, yy: usize| ht[(yy % n) * n + (xx % n)];
-                let (dx, dy) = ((g(x + 1, y) - g(x + n - 1, y)) * k, (g(x, y + n - 1) - g(x, y + 1)) * k); // image y runs down, v runs up
-                let inv = 1.0 / (dx * dx + dy * dy + 1.0).sqrt();
-                let i = (y * n + x) * 4;
-                nr[i] = srgb(-dx * inv * 0.5 + 0.5); nr[i + 1] = srgb(-dy * inv * 0.5 + 0.5);
+            let (px, k) = (layer(l), bump(l)); let (mut al, mut nr) = (vec![0u8; n * n * 4], vec![0u8; n * n * 4]);
+            for (o, p) in al.chunks_exact_mut(4).zip(&px) {
+                // masks are read back as plain numbers, so undo what the sampler does to colours
+                let c = if l == L_WEAR { p.rgb.map(|c| if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }) } else { p.rgb };
+                o.copy_from_slice(&[byte(c[0]), byte(c[1]), byte(c[2]), byte(p.a)]);
+            }
+            if l == L_WEAR {
+                for (c, (f, oct)) in [(4, 5), (5, 5), (8, 4), (15, 4)].into_iter().enumerate() { for (o, v) in nr.chunks_exact_mut(4).zip(even(field(f, f, oct, 231 + c as u32))) { o[c] = byte(v); } }
+                return (al, nr);
+            }
+            for y in 0..n { let (above, below, row) = ((y + 1) % n * n, (y + n - 1) % n * n, y * n); for x in 0..n {
+                let (dx, dy) = ((px[row + (x + 1) % n].h - px[row + (x + n - 1) % n].h) * k, (px[above + x].h - px[below + x].h) * k);
+                let inv = 1.0 / (dx * dx + dy * dy + 1.0).sqrt(); let i = (row + x) * 4; let p = &px[row + x];
+                nr[i..i + 4].copy_from_slice(&[byte(-dx * inv * 0.5 + 0.5), byte(-dy * inv * 0.5 + 0.5), byte(p.rough), byte(p.h)]);
             } }
             (al, nr)
         })).collect();

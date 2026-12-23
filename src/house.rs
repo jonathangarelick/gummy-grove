@@ -5,9 +5,11 @@ use crate::world::Rng;
 use glam::{Mat4, Vec2, Vec3};
 
 // ───────────────────────── materials ─────────────────────────
-pub const SLAB: Mat = mat(L_CONC, 0xc9c5bc, 0.0, 0.0);
+pub const SLAB: Mat = mat(L_SLAB, 0xcdc8be, 0.0, 0.0);
 pub const CONC: Mat = mat(L_CONC, 0xdcd8d0, 0.0, 0.0);
 pub const BRICK: Mat = mat(L_BRICK, 0xffffff, 0.0, 0.0);
+/// Cement render nobody has painted yet.
+pub const RENDER: Mat = mat(L_RENDER, 0xf2eee6, 0.0, 0.0);
 pub const CORR: Mat = mat(L_CORR, 0xffffff, 0.0, 0.5);
 pub const CRATE: Mat = mat(L_WOOD, 0xd9b27a, 0.0, 0.0);
 pub const WOODP: Mat = mat(L_WOOD, 0x9a7048, 0.0, 0.0);
@@ -25,14 +27,15 @@ pub const LAMP: Mat = mat(L_FLAT, 0xfff0d0, 0.4, 0.0).night(1.0);
 pub const GROUND: Mat = mat(L_GROUND, 0xffffff, 0.0, 0.0).tile(1.0 / 6.0);
 pub const GRASS: Mat = mat(L_GRASS, 0xffffff, 0.0, 0.0).tile(0.04);
 /// Glazed wall tiles, to be tinted.
-pub const TILES: Mat = mat(L_PLASTER, 0xffffff, 0.2, 0.0);
+pub const TILES: Mat = mat(L_TILES, 0xffffff, 0.0, 0.0);
 /// Portuguese pavement: waves of black and white stones.
-pub const MOSAIC: Mat = mat(L_CONC, 0xe8e4da, 0.0, 0.0);
+pub const MOSAIC: Mat = mat(L_MOSAIC, 0xffffff, 0.0, 0.0);
 /// Leaves, to be tinted.
-pub const LEAF: Mat = mat(L_FLAT, 0x3f6a2a, 0.75, 0.0);
-pub const BARK: Mat = mat(L_WOOD, 0x6b5a48, 0.0, 0.0);
+pub const LEAF: Mat = mat(L_LEAF, 0x5f8a3c, 0.0, 0.0).tile(1.0);
+pub const BARK: Mat = mat(L_BARK, 0x8a7762, 0.0, 0.0);
 pub const PVC: Mat = mat(L_FLAT, 0xcfcabd, 0.45, 0.0);
-pub const PL: [u32; 12] = [0x2f9c95, 0xd9a441, 0xd4705f, 0x4f8fca, 0x86c5a4, 0xc45f42, 0xe6dfd0, 0x9a82bd, 0xdf82a6, 0x7aa957, 0xf0c24a, 0x5bb0c0];
+/// Sweets left in the sun: mint, custard, guava, bubble gum, cream, violet, caramel.
+pub const PL: [u32; 12] = [0x6fa8a0, 0xdcb873, 0xc98a78, 0x7fa3bd, 0xa9c8b0, 0xb9775a, 0xe3d9c4, 0xa99bb8, 0xd9a3ae, 0x9cb083, 0xe8cf92, 0x8fbcc2];
 pub const DOORS: [u32; 5] = [0x3d6f9c, 0x4d7a52, 0x8a4a32, 0x6b6f76, 0xd8d2c4];
 pub const CARS: [u32; 6] = [0xd8d2c4, 0x9c2b22, 0x2d5c8a, 0xc9b06a, 0x3a3d40, 0x5a2a16];
 pub fn cloth(hex: u32) -> Mat { mat(L_FABRIC, hex, 0.0, 0.0) }
@@ -97,8 +100,14 @@ pub fn decal(dk: &mut Kit, r: Rect, cx: f32, cy: f32, z: f32, w: f32, h: f32, ti
 pub enum Op { Window, Door, Shop, Hole, Gap }
 #[derive(Clone, Copy)]
 pub struct Opening { pub x0: f32, pub x1: f32, pub y0: f32, pub y1: f32, pub kind: Op }
+/// How a wall stands: the ground at its left and right end if it reaches down that far, and whether the roof is right on top of it.
+#[derive(Clone, Copy)]
+pub struct Stand { pub ground: Option<(f32, f32)>, pub roof: bool }
 /// A wall in the local XY plane facing +Z with openings cut into it: recessed, framed, glazed, barred. Far from any street the frames are left out.
-pub fn wall(k: &mut Kit, rng: &mut Rng, mt: Mat, band: Option<(Mat, f32)>, x0: f32, x1: f32, y0: f32, y1: f32, ops: &[Opening], bars: bool, near: bool) {
+pub fn wall(k: &mut Kit, rng: &mut Rng, mt: Mat, band: Option<(Mat, f32)>, x0: f32, x1: f32, y0: f32, y1: f32, ops: &[Opening], bars: bool, near: bool) { wall_on(k, rng, mt, band, x0, x1, y0, y1, ops, bars, near, Stand { ground: Some((y0, y0)), roof: true }) }
+pub fn wall_on(k: &mut Kit, rng: &mut Rng, mt: Mat, band: Option<(Mat, f32)>, x0: f32, x1: f32, y0: f32, y1: f32, ops: &[Opening], bars: bool, near: bool, st: Stand) {
+    let head = if st.roof { 0.96 } else { 0.74 };
+    let up = |x: f32, y: f32| match st.ground { Some((a, b)) => { let g = a + (b - a) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0); (y - g) / (y1 - g).max(0.6) * head } None => 0.3 + (y - y0) / (y1 - y0) * (head - 0.3) };
     let (mut xs, mut ys) = (vec![x0, x1], vec![y0, y1]);
     for o in ops { xs.push(o.x0); xs.push(o.x1); ys.push(o.y0); ys.push(o.y1); }
     if let Some((_, by)) = band { if by > y0 && by < y1 { ys.push(by); } }
@@ -109,7 +118,7 @@ pub fn wall(k: &mut Kit, rng: &mut Rng, mt: Mat, band: Option<(Mat, f32)>, x0: f
         let (cx, cy) = ((xa + xb) * 0.5, (ya + yb) * 0.5);
         if ops.iter().any(|o| cx > o.x0 && cx < o.x1 && cy > o.y0 && cy < o.y1) { continue; }
         let m = match band { Some((b, by)) if cy < by => b, _ => mt };
-        k.rect_xy(m, xa, xb, ya, yb, 0.0);
+        let at = [(xa, ya), (xb, ya), (xb, yb), (xa, yb)]; k.quad4c(m, at.map(|(x, y)| v3(x, y, 0.0)), at.map(|(x, y)| v2(x, y)), at.map(|(x, y)| m.up(up(x, y)).color));
     } }
     let jamb = mt.shade(0.78);
     for o in ops {

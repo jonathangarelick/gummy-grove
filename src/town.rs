@@ -446,7 +446,7 @@ impl Town {
                             ops.push(Opening { x0: x - w / 2.0, x1: x + w / 2.0, y0: sill + 0.95, y1: sill + 0.95 + h, kind: Op::Window });
                         }
                         let near = street || self.near(i, j);
-                        wall(k, rng, wall_m, if street && n <= 1 { skirt.map(|m| (m, hi + 0.95)) } else { None }, x0, x1, y0 - if y0 <= lo { 0.25 } else { 0.0 }, y1, &ops, bars && near, near);
+                        wall_on(k, rng, wall_m, if street && n <= 1 { skirt.map(|m| (m, hi + 0.95)) } else { None }, x0, x1, y0 - if y0 <= lo { 0.25 } else { 0.0 }, y1, &ops, bars && near, near, Stand { ground: (y0 <= hi).then_some((gl, gr)), roof: n == top && y1 >= s.y1 });
                         fronts.push(Front { xf, x0, x1, y0: y0.max(lo), y1, g0: gl, g1: gr, cell: (i as i32 + D4[side].0, j as i32 + D4[side].1), open: walk, street, side, lot: li, storey: n, top: n == top, busy: ops.iter().map(|o| [o.x0 - 0.12, o.x1 + 0.12, o.y0 - 0.1, o.y1 + 0.12]).collect(), doors: ops.iter().filter(|o| matches!(o.kind, Op::Door | Op::Shop)).copied().collect() });
                     }
                     // the parts nobody should ever see, closed off all the same

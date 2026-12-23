@@ -9,7 +9,7 @@ pub struct Vertex {
     pub pos: [f32; 3],
     pub nrm: [f32; 3],
     pub uv: [f32; 2],
-    pub color: [u8; 4], // sRGB tint; alpha below 255 = lights up at night
+    pub color: [u8; 4], // sRGB tint; alpha below 255 = lights up at night, or on walls how far up it is (see `Mat::up`)
     pub mat: [u8; 4],   // texture layer, roughness (0 = from texture), metallic, emissive
 }
 
@@ -30,6 +30,8 @@ impl Mat {
     pub const fn glow(mut self, e: f32) -> Mat { self.emissive = (e * 255.0) as u8; self }
     pub const fn night(mut self, n: f32) -> Mat { self.color[3] = 255 - (n * 255.0) as u8; self }
     pub const fn tile(mut self, t: f32) -> Mat { self.tile = t; self }
+    /// How far up a wall a corner is, for plaster, brick, concrete and tiles: 0 at the ground, 1 right under the roof, below zero underground. The shader puts the damp and the rain streaks there.
+    pub fn up(mut self, h: f32) -> Mat { self.color[3] = (128.0 + h.clamp(-1.0, 0.96) * 125.0) as u8; self }
     pub const fn tint(mut self, hex: u32) -> Mat { self.color = [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8, self.color[3]]; self }
     pub fn shade(mut self, k: f32) -> Mat { for c in 0..3 { self.color[c] = (self.color[c] as f32 * k).clamp(0.0, 255.0) as u8; } self }
 }
@@ -86,6 +88,8 @@ impl Kit {
         self.tri(i[0], i[1], i[2]);
         self.tri(i[0], i[2], i[3]);
     }
+    /// The same with a colour of its own at every corner.
+    pub fn quad4c(&mut self, mt: Mat, p: [Vec3; 4], uv: [Vec2; 4], c: [[u8; 4]; 4]) { let at = self.m.v.len(); self.quad4(mt, p, uv); for (v, c) in self.m.v[at..].iter_mut().zip(c) { v.color = c; } }
     /// Quad a→b→c→d, counter-clockwise seen from the front; UVs in metres.
     pub fn quad(&mut self, mt: Mat, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
         let (w, h) = ((b - a).length(), (d - a).length());
