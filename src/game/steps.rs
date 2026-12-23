@@ -15,7 +15,7 @@ const OUTRO: f32 = 6.0;
 pub struct Roll { pub on: bool, pub at: usize, t: f32, beat: u8 }
 /// Where a death takes you back to.
 #[derive(Clone)]
-pub struct Save { bears: Vec<Bear>, list: Vec<Debris>, pos: Vec3, yaw: f32, step: usize, alarm: bool, talk: Vec<(usize, f32)>, guns: Vec<Gun>, gi: usize, score: u32, sugar: f32 }
+pub struct Save { bears: Vec<Bear>, list: Vec<Debris>, got: bool, pos: Vec3, yaw: f32, step: usize, alarm: bool, talk: Vec<(usize, f32)>, guns: Vec<Gun>, gi: usize, score: u32, sugar: f32 }
 
 impl Game {
     /// A place on the town plan as somewhere to stand: in the street, or on the roof of the house that is there.
@@ -185,7 +185,8 @@ impl Game {
         let Some(run) = self.run.as_mut() else { return }; let Some(plan) = run.plan else { return };
         if let Some(i) = plan.steps.iter().position(|s| s.act == Do::Roll) { if run.step < i && (run.alarm || !left) { run.step = i; } } // no point in sneaking up on them now
         let (s, g) = (&plan.steps[run.step], run.goals[run.step]);
-        let near = (pp.x - g.x).hypot(pp.z - g.z) < s.r && (pp.y - g.y).abs() < 1.6 && self.player.on_ground;
+        let mut near = (pp.x - g.x).hypot(pp.z - g.z) < s.r && (pp.y - g.y).abs() < 1.6 && self.player.on_ground;
+        if let Some(p) = run.goals.get(run.step + 1).filter(|p| s.roof && self.player.on_ground && pp.y > p.y + 2.4 && pp.distance(**p) < 34.0) { near |= self.world.seg_blocked(self.cam_pos, *p + Vec3::Y * 1.2) < 0.0; } // any roof with a view will do
         if s.act == Do::Flee {
             run.spawn_t -= dt;
             if run.spawn_t <= 0.0 && awake < plan.chase.0 && run.spawned < plan.chase.1 { run.spawn_t = if run.spawned < 3 { 0.1 } else { rr(1.0, 2.2) }; run.spawned += 1; let k = weighted(plan.chase.2); self.spawn_bear(k, None, false); return; }
@@ -201,7 +202,7 @@ impl Game {
     }
     fn checkpoint(&mut self) {
         let p = &self.player; let Some(run) = self.run.as_mut() else { return };
-        run.save = Some(Save { bears: self.bears.clone(), list: self.debris.iter().filter(|d| d.loot == Some(Loot::List)).copied().collect(), pos: p.pos, yaw: p.yaw, step: run.step, alarm: run.alarm, talk: run.talk.clone(), guns: self.guns.clone(), gi: self.gi, score: self.score, sugar: p.sugar });
+        run.save = Some(Save { bears: self.bears.clone(), list: self.debris.iter().filter(|d| d.loot == Some(Loot::List)).copied().collect(), got: run.list, pos: p.pos, yaw: p.yaw, step: run.step, alarm: run.alarm, talk: run.talk.clone(), guns: self.guns.clone(), gi: self.gi, score: self.score, sugar: p.sugar });
     }
     /// Chewed up: back to where the last step was done, with the bears that were left then.
     pub(super) fn reload_step(&mut self) -> bool {
@@ -217,9 +218,8 @@ impl Game {
             if b.awake { b.pos = self.spawn_spot(b.kind); b.last = b.pos; b.spawn = 0.0; b.way = None; } else { b.seen = false; }
             self.bears[i] = b;
         }
-        if let Some(r) = self.run.as_mut() { r.step = s.step; r.hold = 0.0; r.alarm = s.alarm; r.talk = s.talk; r.roll = Roll::default(); r.list = false; r.spawned = 0; r.spawn_t = 1.5; }
-        let st = &steps[s.step]; if !matches!(st.act, Do::Reach | Do::Roll | Do::Take) { if let Some(r) = self.run.as_mut() { r.list = true; } }
-        self.state = State::Playing; self.cut = true; self.note = 0.0; self.lead = None; self.show_card("One more time", st.label, ""); self.audio.music(0.2); self.audio.muffle(false); self.muffled = false;
+        if let Some(r) = self.run.as_mut() { r.step = s.step; r.hold = 0.0; r.alarm = s.alarm; r.talk = s.talk; r.roll = Roll::default(); r.list = s.got; r.spawned = 0; r.spawn_t = 1.5; }
+        self.state = State::Playing; self.cut = true; self.note = 0.0; self.lead = None; self.show_card("One more time", steps[s.step].label, ""); self.audio.music(0.2); self.audio.muffle(false); self.muffled = false;
         true
     }
     /// Is this one of those missions, and are you on your way out?
