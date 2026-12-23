@@ -5,9 +5,10 @@ use crate::gfx::{Draw, GummyU, Inst, Renderer, Sprite};
 use crate::guns::{self, Gear, ViewModel, Wpn};
 use crate::mesh::{Kit, Mat as SurfMat, Mesh};
 use crate::meta::*;
+use crate::nav::Way;
 use crate::tex::Atlas;
 use crate::ui::Ui;
-use crate::world::{lin, palette, Palette, World, ARENA_R, CAKE, SPAWN, WATER_Y};
+use crate::world::{lin, palette, Palette, World, ARENA_R, CAKE, SPAWN, SQUARE_Y, STEP, WATER_Y};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3, Vec4};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -111,6 +112,7 @@ pub struct Bear {
     pub kx: f32, pub kz: f32, pub cool: f32, pub seed: f32, pub minion_t: f32, pub elite: bool, pub armed: bool, pub melee: bool, pub head: bool,
     pub phase: f32, pub hop: f32, pub j: f32, pub jv: f32, pub flash: f32, pub kick: f32, pub lunge: f32, pub gy: f32, pub squash: Vec3, pub lean: f32, pub arm_x: f32, pub arm_l: f32, pub head_x: f32,
     pub die_t: f32, pub sun: f32, pub spin: f32, pub warhead: bool,
+    pub vy: f32, pub air: bool, way: Option<Way>, way_t: f32, idle_t: f32, last: Vec3,
 }
 impl Bear {
     pub fn new(kind: Kind, id: u32) -> Bear {
@@ -122,6 +124,7 @@ impl Bear {
             kx: 0.0, kz: 0.0, cool: 0.6, seed: rr(0.0, 10.0), minion_t: 7.0, elite: false, armed: true, melee: t.melee, head: true,
             phase: rr(0.0, TAU), hop: rr(7.0, 9.0) / t.s.sqrt(), j: 0.0, jv: 0.0, flash: 0.0, kick: 0.0, lunge: 0.0, gy: 0.0, squash: Vec3::ONE, lean: 0.0, arm_x: 0.0, arm_l: 0.0, head_x: 0.0,
             die_t: 0.0, sun: 1.0, spin: 0.0, warhead: true,
+            vy: 0.0, air: false, way: None, way_t: rr(0.0, 0.2), idle_t: 0.0, last: Vec3::ZERO,
         }
     }
     pub fn scale_now(&self) -> f32 { if self.spawn >= 1.0 { self.s } else { self.s * (1.0 - (1.0 - self.spawn).powi(3)) * (1.0 + 0.25 * (self.spawn * PI).sin()) } }
@@ -154,7 +157,7 @@ pub struct Debris { kind: DebrisKind, pub pos: Vec3, vel: Vec3, rot: Vec3, w: Ve
 struct Chunk { pos: Vec3, vel: Vec3, size: f32, life: f32, max: f32, color: u32 }
 #[derive(Clone, Copy)]
 struct Spark { pos: Vec3, vel: Vec3, size: f32, life: f32, max: f32, color: Vec3, grav: f32, smoke: bool }
-struct Splat { x: f32, z: f32, color: u32, size: f32, rot: f32, life: f32 }
+struct Splat { pos: Vec3, color: u32, size: f32, rot: f32, life: f32 }
 struct Beam { a: Vec3, b: Vec3, t: f32, max: f32, r: f32, color: Vec3 }
 struct Boom { pos: Vec3, r: f32, t: f32, color: Vec3 }
 struct Flash { pos: Vec3, t: f32, size: f32 }
@@ -196,7 +199,7 @@ pub struct Game {
     pub player: Player, pub run: Option<Run>, pub results: Option<Results>, pub stats: Stats,
     pub score: u32, pub wave: u32, tokens: u32, pub combo: u32, pub combo_t: f32, hitstop: f32, slow_t: f32, ts_w: f32, ts_p: f32, pub trauma: f32, pub hurt_flash: f32, pub hp_ghost: f32, pub clock: f32,
     kick_pitch: f32, kick_yaw: f32, land_dip: f32, bob_t: f32, roll: f32, turn_v: f32, step_off: f32, pub sprint_k: f32, pub slide_k: f32, slide_t: f32, melee_t: f32, chute_t: f32, chute_pos: Vec3, dead_t: f32, menu_t: f32, heart_t: f32, muffled: bool,
-    mantle: Option<Mantle>, intro: Option<Intro>, pub near_pick: Option<usize>,
+    safe: Vec3, mantle: Option<Mantle>, intro: Option<Intro>, pub near_pick: Option<usize>,
     pub guns: Vec<Gun>, pub gi: usize, last_gi: usize, sw_t: f32, sw_to: Option<usize>, pub reload_t: f32, fire_cool: f32, pub ads_t: f32, recoil: f32, pump_t: f32, sway_x: f32, sway_y: f32, pub cross_bloom: f32, barrel_spin: f32,
     bark_cd: f32, chain_n: u32, chain_t: f32, next_id: u32, rush_fx: f32,
     pub bears: Vec<Bear>, dying: Vec<Bear>, props: Vec<Bear>, shots: Vec<Shot>, pub ebullets: Vec<EBullet>, bits: Vec<Bit>, pub debris: Vec<Debris>, chunks: Vec<Chunk>, sparks: Vec<Spark>, splats: Vec<Splat>, beams: Vec<Beam>, booms: Vec<Boom>, flashes: Vec<Flash>, lights_tmp: Vec<TempLight>, pending_booms: Vec<Vec3>,
@@ -226,7 +229,7 @@ impl Game {
             player: Player { pos: Vec3::ZERO, vel: Vec3::ZERO, yaw: 0.0, pitch: 0.0, hp: 100.0, armor: 0.0, h: 1.7, on_ground: true, crouch: false, iframes: 0.0, sugar: 0.0, rush: 0.0, dash: 2.0 },
             run: None, results: None, stats: Stats::default(), score: 0, wave: 0, tokens: 0, combo: 0, combo_t: 0.0, hitstop: 0.0, slow_t: 0.0, ts_w: 1.0, ts_p: 1.0, trauma: 0.0, hurt_flash: 0.0, hp_ghost: 1.0, clock: 0.0,
             kick_pitch: 0.0, kick_yaw: 0.0, land_dip: 0.0, bob_t: 0.0, roll: 0.0, turn_v: 0.0, step_off: 0.0, sprint_k: 0.0, slide_k: 0.0, slide_t: 0.0, melee_t: 0.0, chute_t: 0.0, chute_pos: Vec3::ZERO, dead_t: 0.0, menu_t: 0.0, heart_t: 0.0, muffled: false,
-            mantle: None, intro: None, near_pick: None, guns: base_guns(), gi: 0, last_gi: 0, sw_t: 1.0, sw_to: None, reload_t: 0.0, fire_cool: 0.0, ads_t: 0.0, recoil: 0.0, pump_t: 0.0, sway_x: 0.0, sway_y: 0.0, cross_bloom: 0.0, barrel_spin: 0.0,
+            safe: Vec3::ZERO, mantle: None, intro: None, near_pick: None, guns: base_guns(), gi: 0, last_gi: 0, sw_t: 1.0, sw_to: None, reload_t: 0.0, fire_cool: 0.0, ads_t: 0.0, recoil: 0.0, pump_t: 0.0, sway_x: 0.0, sway_y: 0.0, cross_bloom: 0.0, barrel_spin: 0.0,
             bark_cd: 0.0, chain_n: 0, chain_t: 0.0, next_id: 1, rush_fx: 0.0,
             bears: Vec::new(), dying: Vec::new(), props: Vec::new(), shots: Vec::new(), ebullets: Vec::new(), bits: Vec::new(), debris: Vec::new(), chunks: Vec::new(), sparks: Vec::new(), splats: Vec::new(), beams: Vec::new(), booms: Vec::new(), flashes: Vec::new(), lights_tmp: Vec::new(), pending_booms: Vec::new(),
             floats: Vec::new(), bubbles: Vec::new(), feed: Vec::new(), announce: (String::new(), 0, 9.0), card: (String::new(), String::new(), String::new(), 0.0), radio_q: Vec::new(), radio: ("", 0.0), hit_mark: (9.0, false, false), dmg_dirs: Vec::new(),
@@ -250,9 +253,12 @@ impl Game {
         if self.sparks.len() > 500 { let cut = self.sparks.len() - 500; self.sparks.drain(0..cut); }
     }
     fn smoke(&mut self, pos: Vec3, vel: Vec3, size: f32, life: f32, color: u32) { self.sparks.push(Spark { pos, vel, size, life, max: life, color: lin(color), grav: -1.2, smoke: true }); }
-    fn splat(&mut self, x: f32, z: f32, color: u32, size: f32) {
-        if x.abs().max(z.abs()) < CAKE[0].0 + size * 0.5 { return; }
-        self.splats.push(Splat { x, z, color, size, rot: rr(0.0, TAU), life: 26.0 });
+    /// Goo on whatever is underneath `p`, as large as the flat part of it allows.
+    fn splat(&mut self, p: Vec3, color: u32, mut size: f32) {
+        let y = self.world.floor_at(p.x, p.z, p.y + 0.3);
+        if p.y - y > 2.5 { return; }
+        while [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)].iter().any(|(a, b)| (self.world.floor_at(p.x + a * size * 0.8, p.z + b * size * 0.8, y + 0.3) - y).abs() > 0.05) { size *= 0.6; if size < 0.35 { return; } }
+        self.splats.push(Splat { pos: v3(p.x, y, p.z), color, size, rot: rr(0.0, TAU), life: 26.0 });
         if self.splats.len() > 36 { self.splats.remove(0); }
     }
     fn light(&mut self, pos: Vec3, color: Vec3, range: f32) { self.lights_tmp.push(TempLight { pos, color, range }); }
@@ -383,9 +389,9 @@ impl Game {
                     if let Some(h) = seg_sphere(s.prev, end, b.zone(0.0, 0.82, 0.0), 0.68 * b.s + 0.1) { s.pos = h; if !boom { self.hit_bear(j, Zone::Body, s.dmg, s.vel, h, Src::Shot); } dead = true; break; }
                 }
             }
-            if !dead && (tw >= 0.0 || s.pos.y < 0.04) {
+            if !dead && (tw >= 0.0 || s.pos.y < WATER_Y) {
                 dead = true;
-                if tw >= 0.0 { s.pos = end; } else { s.pos.y = 0.04; }
+                if tw >= 0.0 { s.pos = end; }
                 if s.boom.is_none() { self.spark(s.pos, s.color, 4, 3.0, 0.05, 0.28, 2.2); }
             }
             if dead { self.shots.remove(i); if let Some((r, d, sd)) = s.boom { self.explode(s.pos, r, d, sd, true, false); } } else { self.shots[i] = s; }
@@ -396,25 +402,29 @@ impl Game {
     // ───────────────────────── bears ─────────────────────────
     fn max_tokens(&self) -> u32 { (2 + self.wave / 3).min(5) }
     fn end_attack(&mut self, b: &mut Bear, cool: f32) { b.fsm = Fsm::Idle; b.cool_t = cool; b.locked = false; b.warhead = true; if b.has_token { self.tokens = self.tokens.saturating_sub(1); b.has_token = false; } }
-    pub fn spawn_bear(&mut self, kind: Kind, at: Option<(f32, f32)>, elite: bool) -> u32 {
-        let pp = self.player.pos;
-        let (mut x, mut z) = at.unwrap_or((0.0, 0.0));
-        if at.is_none() {
-            for i in 0..16 { // somewhere 28-48 m off, preferably round a corner
-                let (a, d) = (rr(0.0, TAU), rr(28.0, 48.0));
-                x = pp.x + a.cos() * d; z = pp.z + a.sin() * d;
-                let r = x.hypot(z);
-                if r > ARENA_R - 4.0 { x *= (ARENA_R - 4.0) / r; z *= (ARENA_R - 4.0) / r; }
-                if (x - pp.x).hypot(z - pp.z) < 22.0 || self.world.floor_at(x, z, 99.0) > 0.0 { continue; }
-                if i > 10 || self.world.seg_blocked(v3(x, 1.5, z), v3(pp.x, pp.y + 1.4, pp.z)) >= 0.0 { break; }
-            }
+    /// Somewhere a bear could come from: far enough to walk, out of your sight if at all possible. Marksmen look for a place with a view.
+    fn spawn_spot(&self, kind: Kind) -> Vec3 {
+        let (pp, big) = (self.player.pos, kind == Kind::Boss); let eye = pp + Vec3::Y * 1.4; let (lo, hi) = if big { (12.0, 70.0) } else { (22.0, 52.0) };
+        let mut best = (f32::MIN, v3(SPAWN.0, 0.0, SPAWN.1 - 25.0));
+        for _ in 0..400 {
+            let Some(p) = self.world.nav.random(rnd(), lo, hi, big) else { continue };
+            let d = (p.x - pp.x).hypot(p.z - pp.z); if d < 12.0 || (self.bears.iter().any(|b| b.pos.distance_squared(p) < 4.0)) { continue; }
+            let sight = self.world.seg_blocked(p + Vec3::Y * 1.5, eye) < 0.0;
+            let v = match kind { Kind::Sniper | Kind::Rpg => if sight && d > 20.0 { 30.0 + (p.y - pp.y).clamp(-3.0, 9.0) * 2.0 } else { 0.0 }, Kind::Boss => 0.0, _ => if sight { -40.0 } else { 0.0 } } + rnd() * 12.0 - (d - 30.0).abs() * 0.3;
+            if v > best.0 { best = (v, p); }
+            if v > 6.0 && !matches!(kind, Kind::Sniper | Kind::Rpg) { break; }
         }
+        best.1
+    }
+    pub fn spawn_bear(&mut self, kind: Kind, at: Option<Vec3>, elite: bool) -> u32 {
+        let pp = self.player.pos;
+        let p = at.unwrap_or_else(|| self.spawn_spot(kind));
         let mut b = Bear::new(kind, self.next_id);
         self.next_id += 1;
         let hp_mul = (if kind == Kind::Boss { 1.0 + (self.wave as f32 / 5.0 - 1.0).max(0.0) * 0.5 } else { 1.0 + (self.wave as f32 - 7.0).max(0.0) * 0.07 }) * if elite { 2.2 } else { 1.0 };
-        b.pos = v3(x, 0.0, z); b.hp = (b.t.hp * hp_mul).round(); b.max_hp = b.hp; b.speed = b.t.speed * rr(0.92, 1.08) * (1.0 + (self.wave as f32 * 0.015).min(0.3));
+        b.pos = p; b.last = p; b.hp = (b.t.hp * hp_mul).round(); b.max_hp = b.hp; b.speed = b.t.speed * rr(0.92, 1.08) * (1.0 + (self.wave as f32 * 0.015).min(0.3));
         b.spawn = 0.0; b.track = pp; b.elite = elite; if elite { b.arm_hp = 999.0; }
-        self.spark(v3(x, 0.3, z), b.color, 18, 5.0, 0.07, 0.5, 2.0);
+        self.spark(p + Vec3::Y * 0.3, b.color, 18, 5.0, 0.07, 0.5, 2.0);
         if kind == Kind::Boss { self.say(&b, pick(&L_BOSS), true); self.audio.boss(); self.trauma = (self.trauma + 0.4).min(1.0); }
         if let Some(run) = self.run.as_mut() { if run.seen.insert(kind) { self.radio_q.push(kind.tip()); } }
         let id = b.id;
@@ -463,6 +473,8 @@ impl Game {
         self.ebullets.push(EBullet { pos: m, vel: d * t.b_speed, prev: m, life: if rpg { 4.5 } else { 3.0 }, dmg: t.dmg, rocket: rpg, whiz: false, shot_down: false, s: b.s });
     }
     fn update_bears(&mut self, dt: f32) {
+        let king = self.bears.iter().any(|b| b.kind == Kind::Boss);
+        self.world.nav.seek(self.player.pos, dt, king);
         let mut i = 0;
         while i < self.bears.len() {
             let mut b = self.bears[i];
@@ -475,46 +487,61 @@ impl Game {
             b.think_t -= dt;
             if b.think_t <= 0.0 {
                 b.think_t = rr(0.3, 0.55);
-                b.los = self.world.seg_blocked(v3(b.pos.x, 1.5 * b.s, b.pos.z), v3(pp.x, pp.y + self.player.h * 0.82, pp.z)) < 0.0;
+                b.los = self.world.seg_blocked(b.pos + Vec3::Y * 1.5 * b.s, v3(pp.x, pp.y + self.player.h * 0.82, pp.z)) < 0.0;
                 if chance(0.22) { b.strafe = -b.strafe; }
                 if b.los && !b.seen { b.seen = true; if chance(0.5) { self.say(&b, pick(&L_SPOT), false); } }
-                let c = v3(b.pos.x, b.s, b.pos.z);
+                let c = b.pos + Vec3::Y * b.s;
                 let lit = self.world.seg_blocked(c, c + self.pal.sun_dir * 140.0) < 0.0;
                 b.sun = damp(b.sun, if lit { 1.0 } else { 0.0 }, 4.0, 0.4);
             }
-            // movement intent
-            let (mut mx, mut mz, mut sp) = (0.0, 0.0, b.speed);
-            if b.melee {
+            // where it wants to be: straight at you, a comfortable distance away, or wherever the way to you leads
+            let (mut mx, mut mz, mut sp, mut face) = (0.0, 0.0, b.speed, v3(dx, 0.0, dz)); let level = (pp.y - b.pos.y).abs() < 1.2;
+            let (rmin, rmax) = t.range; let hunt = if b.melee { !(b.los && level && dist < 9.0) } else { !b.los || dist > rmax };
+            if hunt {
+                b.way_t -= dt;
+                if b.way_t <= 0.0 || b.way.is_some_and(|w| (w.to.x - b.pos.x).hypot(w.to.z - b.pos.z) < 0.35) { b.way_t = rr(0.25, 0.4); b.way = self.world.nav.way(b.pos, b.kind == Kind::Boss); }
+                if let Some(w) = b.way {
+                    let (ex, ez) = (w.to.x - b.pos.x, w.to.z - b.pos.z); let l = ex.hypot(ez).max(1e-4); mx = ex / l; mz = ez / l;
+                    if !b.los || b.melee { face = v3(mx, 0.0, mz); }
+                    if w.jump && !b.air && b.spawn >= 1.0 { // over the edge, or up onto it
+                        let up = w.to.y - b.pos.y; b.vy = if up > 0.0 { (52.0 * (up + 0.45)).sqrt() } else { 3.5 }; b.air = true; b.jv += 5.0;
+                    }
+                }
+            } else if b.melee {
                 if dist > b.reach { let zig = if dist > 5.0 { (self.clock * 3.0 + b.seed).sin() * 0.5 } else { 0.0 }; mx = dx - dz * zig; mz = dz + dx * zig; }
-            } else {
-                let (rmin, rmax) = t.range;
-                if !b.los || dist > rmax { mx = dx; mz = dz; }
-                else if dist < rmin { mx = -dx - dz * b.strafe * 0.5; mz = -dz + dx * b.strafe * 0.5; }
-                else { mx = -dz * b.strafe; mz = dx * b.strafe; sp *= 0.7; }
-                if b.fsm != Fsm::Idle { sp *= t.aim_move; }
-            }
+            } else if dist < rmin { mx = -dx - dz * b.strafe * 0.5; mz = -dz + dx * b.strafe * 0.5; }
+            else { mx = -dz * b.strafe; mz = dx * b.strafe; sp *= 0.7; }
+            if !b.melee && b.fsm != Fsm::Idle { sp *= t.aim_move; }
             let ml = f32::hypot(mx, mz);
             let moving = ml > 0.01 && sp > 0.05;
-            if moving { b.pos.x += mx / ml * sp * dt; b.pos.z += mz / ml * sp * dt; }
+            if moving {
+                let (ux, uz) = (mx / ml, mz / ml);
+                // nobody walks backwards off a roof
+                if !hunt && !b.air && self.world.floor_at(b.pos.x + ux * 0.7, b.pos.z + uz * 0.7, b.pos.y) < b.pos.y - 0.6 { b.strafe = -b.strafe; } else { let v = if b.air { sp.max(3.4) } else { sp }; b.pos.x += ux * v * dt; b.pos.z += uz * v * dt; }
+            }
             b.pos.x += b.kx * dt; b.pos.z += b.kz * dt;
             let kd = (-8.0 * dt).exp(); b.kx *= kd; b.kz *= kd;
-            let (bx, bz) = (b.pos.x, b.pos.z);
-            self.world.push_out(&mut b.pos, 0.5 * b.s, 0.0);
+            let (bx, bz, feet) = (b.pos.x, b.pos.z, b.pos.y);
+            self.world.push_out(&mut b.pos, 0.5 * b.s, feet, 1.7 * b.s);
             let (nx, nz) = (b.pos.x - bx, b.pos.z - bz);
             let nl = nx.hypot(nz);
-            if nl > 1e-5 { // slide around whatever we bumped into
+            if nl > 1e-5 && !b.air { // slide around whatever we bumped into
                 b.pos.x += -nz / nl * b.side * sp * dt * 0.8; b.pos.z += nx / nl * b.side * sp * dt * 0.8; b.stuck += dt;
                 if b.stuck > 1.6 { b.side = -b.side; b.strafe = -b.strafe; b.stuck = 0.0; }
             } else { b.stuck = (b.stuck - dt * 0.5).max(0.0); }
-            let (r, lim) = (b.pos.x.hypot(b.pos.z), ARENA_R - 1.5);
-            if r > lim { b.pos.x *= lim / r; b.pos.z *= lim / r; b.strafe = -b.strafe; }
-            let da = dx.atan2(dz) - b.yaw;
+            // feet on the ground, or on the way to it
+            let fl = self.world.floor_at(b.pos.x, b.pos.z, b.pos.y);
+            if b.air || b.pos.y > fl + STEP + 0.05 { b.vy -= 26.0 * dt; b.pos.y += b.vy * dt; b.air = b.pos.y > fl || b.vy > 0.0; if !b.air { b.jv += (b.vy * 0.5).max(-9.0); b.vy = 0.0; b.pos.y = fl; b.way_t = 0.0; } } else { b.pos.y = fl; b.vy = 0.0; }
+            // lost somewhere, or off the edge of the world: come back another way
+            if hunt && b.pos.distance_squared(b.last) < 0.36 { b.idle_t += dt; } else { b.idle_t = 0.0; b.last = b.pos; }
+            if (b.idle_t > 7.0 && !b.los && dist > 9.0) || b.pos.y < -2.0 { b.pos = self.spawn_spot(b.kind); b.last = b.pos; b.idle_t = 0.0; b.spawn = 0.0; b.way = None; b.air = false; b.vy = 0.0; }
+            let da = face.x.atan2(face.z) - b.yaw;
             b.yaw += da.sin().atan2(da.cos()) * (dt * 8.0).min(1.0);
 
             // weapon
             if b.melee {
                 b.cool -= dt;
-                if dist < b.reach + 0.45 && b.cool <= 0.0 && b.spawn >= 1.0 && pp.y < 1.8 * b.s { b.cool = 0.9; b.lunge = 1.0; b.jv += 4.0; if chance(0.3) { self.say(&b, pick(&L_MELEE), false); } self.hurt(b.mdmg, b.pos.x, b.pos.z); }
+                if dist < b.reach + 0.45 && b.cool <= 0.0 && b.spawn >= 1.0 && pp.y < b.pos.y + 1.8 * b.s && pp.y > b.pos.y - 1.6 { b.cool = 0.9; b.lunge = 1.0; b.jv += 4.0; if chance(0.3) { self.say(&b, pick(&L_MELEE), false); } self.hurt(b.mdmg, b.pos.x, b.pos.z); }
             } else if b.fsm == Fsm::Idle {
                 b.cool_t -= dt;
                 if b.cool_t <= 0.0 && b.los && b.spawn >= 1.0 && dist < t.range.1 * 1.3 && (b.kind == Kind::Boss || self.tokens < self.max_tokens()) {
@@ -535,15 +562,16 @@ impl Game {
             }
             if b.kind == Kind::Boss && b.spawn >= 1.0 {
                 b.minion_t -= dt;
-                if b.minion_t <= 0.0 && self.bears.len() < 14 { b.minion_t = 8.0; for _ in 0..2 { self.spawn_bear(Kind::Knife, Some((b.pos.x + rr(-2.0, 2.0), b.pos.z + rr(-2.0, 2.0))), false); } }
+                if b.minion_t <= 0.0 && self.bears.len() < 14 { b.minion_t = 8.0; for _ in 0..2 { self.spawn_bear(Kind::Knife, Some(b.pos + v3(rr(-2.0, 2.0), 0.3, rr(-2.0, 2.0))), false); } }
             }
-            let (elev, aiming) = ((pp.y + self.player.h * 0.65 - 1.18 * b.s).atan2(dist), b.fsm != Fsm::Idle);
+            let (elev, aiming) = ((pp.y + self.player.h * 0.65 - b.pos.y - 1.18 * b.s).atan2(dist), b.fsm != Fsm::Idle);
             Self::animate(&mut b, dt, moving, elev, aiming, self.clock);
             self.bears[i] = b;
             // keep bears from stacking
             let (head, tail) = self.bears.split_at_mut(i + 1);
             let a = &mut head[i];
             for o in tail.iter_mut() {
+                if (o.pos.y - a.pos.y).abs() > 1.6 * a.s.max(o.s) { continue; }
                 let (ex, ez) = (o.pos.x - a.pos.x, o.pos.z - a.pos.z);
                 let (d, min) = (ex.hypot(ez).max(1e-4), (a.s + o.s) * 0.55);
                 if d < min { let (ux, uz, push, wb) = (ex / d, ez / d, min - d, o.s / (a.s + o.s)); a.pos.x -= ux * push * wb; a.pos.z -= uz * push * wb; o.pos.x += ux * push * (1.0 - wb); o.pos.z += uz * push * (1.0 - wb); }
@@ -608,10 +636,10 @@ impl Game {
         let tag = match src { Src::Ff => "FRIENDLY FIRE  ", Src::Melee => "MELEE  ", _ if crit => "HEADSHOT  ", _ => "" };
         self.feed.insert(0, (format!("{tag}{}{}  +{pts}", if b.elite { "Target " } else { "" }, t.name), 0.0));
         self.feed.truncate(5);
-        self.float_text(v3(p.x, 1.5 * b.s, p.z), format!("+{pts}"), 2, 1.1);
+        self.float_text(p + Vec3::Y * 1.5 * b.s, format!("+{pts}"), 2, 1.1);
         self.hitstop = self.hitstop.max(if b.kind == Kind::Boss { 0.25 } else if crit { 0.07 } else { 0.045 });
         self.trauma = (self.trauma + if b.kind == Kind::Boss { 0.7 } else { 0.12 }).min(1.0);
-        if self.m.chain && self.player.rush > 0.0 { self.pending_booms.push(v3(p.x, 0.9 * b.s, p.z)); }
+        if self.m.chain && self.player.rush > 0.0 { self.pending_booms.push(p + Vec3::Y * 0.9 * b.s); }
         if chance(0.14) { self.bark_cd = 0.0; self.say(&b, pick(&L_DIE), true); }
         else if !self.bears.is_empty() && chance(0.3) { let o = pick(&self.bears); self.say(&o, pick(&L_ALLY), false); }
         if b.elite { if let Some(run) = self.run.as_mut() { run.killed += 1; let msg = format!("TARGET DOWN  {}/{}", run.killed, run.count); self.announce(&msg, 1); } }
@@ -622,7 +650,7 @@ impl Game {
             b.head = false;
             self.add_debris(DebrisKind::Head(b.color, t.gear), b.zone(0.0, 1.6, 0.0), v3(dir.x / dl * 4.0 + rr(-1.0, 1.0), rr(7.0, 10.0), dir.z / dl * 4.0 + rr(-1.0, 1.0)), 3.5, 0.4 * b.s, b.s, None);
             let sp = self.audio.sp(p.x, p.z); self.audio.pop(sp);
-            self.burst(v3(p.x, 1.5 * b.s, p.z), b.color, 8, 0.08, 6.0);
+            self.burst(p + Vec3::Y * 1.5 * b.s, b.color, 8, 0.08, 6.0);
             b.die_t = 0.55; self.dying.push(b);
         } else { self.burst_bear(&b, src != Src::Shot); }
     }
@@ -630,8 +658,8 @@ impl Game {
         let (p, s) = (b.pos, b.s);
         if b.armed { let loot = (b.t.weapon != Wpn::Knife).then_some(Loot::Gun(b.t.weapon)); self.add_debris(DebrisKind::Gun(b.t.weapon), b.zone(-0.5, 1.2, 0.5), v3(rr(-2.0, 2.0), rr(4.0, 7.0), rr(-2.0, 2.0)), 5.0, 0.12 * s, s, loot); }
         if b.t.shield { self.add_debris(DebrisKind::Shield, b.zone(0.2, 1.0, 0.5), v3(rr(-2.0, 2.0), rr(3.0, 6.0), rr(-2.0, 2.0)), 5.0, 0.3 * s, s, Some(Loot::Armor)); }
-        self.burst(v3(p.x, 0.9 * s, p.z), b.color, (14.0 * s).round() as u32 + if big { 10 } else { 0 }, 0.17 * s.sqrt(), if big { 11.0 } else { 7.0 } + s);
-        self.splat(p.x, p.z, b.color, rr(1.1, 1.7) * s);
+        self.burst(p + Vec3::Y * 0.9 * s, b.color, (14.0 * s).round() as u32 + if big { 10 } else { 0 }, 0.17 * s.sqrt(), if big { 11.0 } else { 7.0 } + s);
+        self.splat(p, b.color, rr(1.1, 1.7) * s);
         let n = (if b.kind == Kind::Boss { 16 } else { 2 + (rnd() * 3.0) as u32 }) * if self.player.rush > 0.0 { 2 } else { 1 };
         self.drop_bits(p, b.color, n);
         let sp = self.audio.sp(p.x, p.z); self.audio.kill(sp);
@@ -658,7 +686,8 @@ impl Game {
             i -= 1;
             let d = &mut self.debris[i];
             d.vel.y -= 26.0 * dt; d.pos += d.vel * dt; d.rot += d.w * dt;
-            if d.pos.y < d.r { d.pos.y = d.r; d.vel.y *= -0.42; d.vel.x *= 0.6; d.vel.z *= 0.6; d.w *= 0.55; }
+            let fl = self.world.floor_at(d.pos.x, d.pos.z, d.pos.y + 0.4) + d.r;
+            if d.pos.y < fl { d.pos.y = fl; d.vel.y *= -0.42; d.vel.x *= 0.6; d.vel.z *= 0.6; d.w *= 0.55; }
             d.life -= dt;
             if d.life < 0.4 { d.shrink = (d.shrink * (1.0 - dt * 6.0)).max(0.0); }
             if d.loot.is_some() { let dd = (d.pos.x - pp.x).hypot(d.pos.z - pp.z); if dd < best && (pp.y - d.pos.y).abs() < 2.6 { best = dd; self.near_pick = Some(i); } }
@@ -684,7 +713,7 @@ impl Game {
             if e.rocket && chance(0.8) { self.smoke(e.prev, v3(rr(-0.4, 0.4), rr(0.0, 0.8), rr(-0.4, 0.4)), rr(0.14, 0.26), rr(0.5, 0.9), 0xd8d0d8); }
             if !dead {
                 let t = self.world.seg_blocked(e.prev, e.pos);
-                if t >= 0.0 { e.pos = e.prev.lerp(e.pos, t); dead = true; } else if e.pos.y < 0.05 { e.pos.y = 0.05; dead = true; }
+                if t >= 0.0 { e.pos = e.prev.lerp(e.pos, t); dead = true; } else if e.pos.y < WATER_Y { dead = true; }
                 if dead && !e.rocket { self.spark(e.pos, 0xffd27a, 4, 4.0, 0.04, 0.2, 3.0); }
             }
             if !dead {
@@ -710,7 +739,7 @@ impl Game {
         for _ in 0..10 { self.smoke(pos + v3(rr(-1.0, 1.0), rr(0.0, 1.0), rr(-1.0, 1.0)), v3(rr(-1.0, 1.0), rr(1.0, 3.0), rr(-1.0, 1.0)), rr(0.5, 1.1), rr(0.8, 1.6), if pinkish { 0xffc4e4 } else { 0x5a4a52 }); }
         self.light(pos, if by_player { v3(1.0, 0.6, 0.9) } else { v3(1.0, 0.7, 0.4) } * 14.0, radius * 4.0);
         self.trauma = (self.trauma + (1.2 - pos.distance(self.cam_pos) / 22.0).clamp(0.0, 0.8)).min(1.0);
-        if pos.y < 2.0 { self.splat(pos.x, pos.z, if pinkish { pick(&CANDY) } else { 0x3a2030 }, radius * 0.45); }
+        self.splat(pos, if pinkish { pick(&CANDY) } else { 0x3a2030 }, radius * 0.45);
         if shot_down { self.score += 75; self.announce("INTERCEPTED", 2); }
         let c = self.player.pos + Vec3::Y * 0.9;
         let d = c.distance(pos);
@@ -741,7 +770,7 @@ impl Game {
             else { self.player.hp = 0.0; self.state = State::Dead; self.dead_t = 2.2; self.audio.over(); self.audio.music(0.15); let m = self.run.as_ref().is_some_and(|r| r.mission.is_some()); self.announce(if m { "MISSION FAILED" } else { "CHEWED UP" }, 0); }
         }
     }
-    fn drop_bits(&mut self, p: Vec3, color: u32, n: u32) { for _ in 0..n { self.bits.push(Bit { pos: v3(p.x, 0.8, p.z), vel: v3(rr(-4.0, 4.0), rr(5.0, 9.0), rr(-4.0, 4.0)), t: 0.0, color }); } }
+    fn drop_bits(&mut self, p: Vec3, color: u32, n: u32) { for _ in 0..n { self.bits.push(Bit { pos: p + Vec3::Y * 0.8, vel: v3(rr(-4.0, 4.0), rr(5.0, 9.0), rr(-4.0, 4.0)), t: 0.0, color }); } }
     fn update_bits(&mut self, dt: f32) {
         let c = self.player.pos + Vec3::Y;
         let range = if self.player.rush > 0.0 { self.m.magnet * 2.0 } else { self.m.magnet };
@@ -752,7 +781,7 @@ impl Game {
             b.t += dt;
             let d = b.pos.distance(c);
             if b.t > 0.5 && d < range { let want = (c - b.pos) * (20.0 / d.max(1e-3)); b.vel = b.vel.lerp(want, (dt * 7.0).min(1.0)); }
-            else { b.vel.y -= 24.0 * dt; if b.pos.y < 0.15 { b.pos.y = 0.15; b.vel.y *= -0.4; b.vel.x *= 0.7; b.vel.z *= 0.7; } }
+            else { b.vel.y -= 24.0 * dt; let fl = self.world.floor_at(b.pos.x, b.pos.z, b.pos.y + 0.4) + 0.15; if b.pos.y < fl { b.pos.y = fl; b.vel.y *= -0.4; b.vel.x *= 0.7; b.vel.z *= 0.7; } }
             b.pos += b.vel * dt;
             if d < 1.1 && b.t > 0.3 {
                 self.player.hp = (self.player.hp + self.m.bit_heal).min(self.m.max_hp);
@@ -790,7 +819,7 @@ impl Game {
         self.player = Player { pos: v3(SPAWN.0, 0.0, SPAWN.1), vel: Vec3::ZERO, yaw: 0.0, pitch: 0.0, hp: self.m.max_hp, armor: 0.0, h: 1.7, on_ground: true, crouch: false, iframes: 0.0, sugar: 0.0, rush: 0.0, dash: self.m.dash_max };
         self.hp_ghost = 1.0; self.score = 0; self.wave = 0; self.combo = 0; self.combo_t = 0.0; self.hitstop = 0.0; self.slow_t = 0.0; self.trauma = 0.0; self.hurt_flash = 0.0; self.kick_pitch = 0.0; self.kick_yaw = 0.0;
         self.land_dip = 0.0; self.roll = 0.0; self.turn_v = 0.0; self.step_off = 0.0; self.sprint_k = 0.0; self.slide_k = 0.0; self.slide_t = 0.0; self.melee_t = 0.0; self.chute_t = 0.0; self.ts_w = 1.0; self.ts_p = 1.0; self.clock = 0.0;
-        self.mantle = None; self.stats = Stats::default(); self.results = None;
+        self.mantle = None; self.safe = self.player.pos; self.world.nav.seek_now(self.player.pos, true); self.stats = Stats::default(); self.results = None;
         self.gi = 0; self.last_gi = 0; self.sw_t = 1.0; self.sw_to = None; self.reload_t = 0.0; self.fire_cool = 0.0; self.recoil = 0.0; self.ads_t = 0.0; self.cross_bloom = 0.0;
         let (typ, waves, mix, cap, target, count, label, timer): (RunType, &'static [Mix], Mix, usize, Kind, u32, &'static str, f32) = match m.map(|x| &x.obj) {
             Some(Obj::Clear(w)) => (RunType::Clear, w, &[], 10, Kind::Grunt, 0, "", 0.0),
@@ -891,7 +920,7 @@ impl Game {
             let (a, up) = (i as f32 / kinds.len() as f32 * TAU, i % 2);
             let r = if up == 1 { 3.4 } else { 5.6 };
             let mut b = Bear::new(*k, self.next_id); self.next_id += 1;
-            b.pos = v3(a.sin() * r, CAKE[up].1, a.cos() * r); b.yaw = a;
+            b.pos = v3(a.sin() * r, SQUARE_Y + CAKE[up].1, a.cos() * r); b.yaw = a;
             self.props.push(b);
         }
         self.state = State::Menu; self.screens = vec![Screen::Menu]; self.want_capture = false;
@@ -948,29 +977,33 @@ impl Game {
             }
             if inp.hit(Space) && p.on_ground { p.vel.y = 8.8; p.on_ground = false; self.slide_t = 0.0; self.audio.jump(); }
             p.vel.y -= 30.0 * dt;
-            let (was_air, vy0, y_prev) = (!p.on_ground, p.vel.y, p.pos.y);
+            let (was_air, vy0, y_prev, x_prev) = (!p.on_ground, p.vel.y, p.pos.y, p.pos);
             p.pos += p.vel * dt;
-            let feet = p.pos.y;
-            self.world.push_out(&mut p.pos, 0.45, feet);
+            let (feet, tall) = (p.pos.y, p.h + 0.08);
+            self.world.push_out(&mut p.pos, 0.4, feet, tall);
+            if p.vel.y > 0.0 { let over = self.world.ceil_at(p.pos.x, p.pos.z, feet) - tall; if p.pos.y > over { p.pos.y = over; p.vel.y = 0.0; } }
             if let Some(hi) = self.world.last_hit { // pushing into something climbable: grab the edge
-                let hit = self.world.colliders[hi];
+                let hit = self.world.solids[hi];
                 if hit.top && wl > 0.0 && (was_air || inp.key(Space)) {
-                    let (dh, tx, tz) = (hit.h - p.pos.y, p.pos.x + wx * 1.05, p.pos.z + wz * 1.05);
+                    let (tx, tz) = (p.pos.x + wx * 1.0, p.pos.z + wz * 1.0); let edge = hit.top_at(Vec2::new(tx, tz)); let dh = edge - p.pos.y;
                     if dh > 0.42 && dh < 2.5 {
-                        let top = self.world.floor_at(tx, tz, hit.h + 0.01);
-                        if top >= hit.h - 0.01 { self.mantle = Some(Mantle { t: 0.0, dur: 0.26 + dh * 0.13, from: p.pos, to: v3(tx, top, tz) }); self.slide_t = 0.0; self.audio.mantle(); }
+                        let top = self.world.floor_at(tx, tz, edge + 0.01);
+                        if top >= edge - 0.6 && top > p.pos.y + 0.3 && self.world.clear(tx, tz, 0.3, top + 0.5, top + 1.5) && self.world.clear(p.pos.x, p.pos.z, 0.3, p.pos.y + 0.5, top + 1.5) { self.mantle = Some(Mantle { t: 0.0, dur: 0.26 + dh * 0.13, from: p.pos, to: v3(tx, top, tz) }); self.slide_t = 0.0; self.audio.mantle(); }
                     }
                 }
             }
             let (d, lim) = (p.pos.x.hypot(p.pos.z), ARENA_R - 1.6);
-            if d > lim { p.pos.x *= lim / d; p.pos.z *= lim / d; }
+            if p.pos.z > 58.0 && d > lim { p.pos.x *= lim / d; p.pos.z *= lim / d; }
+            p.pos.x = p.pos.x.clamp(-lim, lim); p.pos.z = p.pos.z.max(-lim);
             let fl = self.world.floor_at(p.pos.x, p.pos.z, p.pos.y);
-            if p.pos.y <= fl {
-                if !was_air && fl - y_prev > 0.04 { self.step_off -= fl - y_prev; } // walked up a stair: ease the camera instead of popping
+            if p.pos.y <= fl || (!was_air && p.vel.y <= 0.0 && p.pos.y - fl < 0.45) { // on the ground, also when it falls away under your feet
+                let (rise, run) = (fl - y_prev, (p.pos.x - x_prev.x).hypot(p.pos.z - x_prev.z));
+                if !was_air && rise.abs() > run * 0.7 + 0.04 { self.step_off -= rise; } // a step, not a slope: ease the camera instead of popping
                 p.pos.y = fl;
                 if was_air && vy0 < -7.0 { self.land_dip = (vy0 * 0.014).clamp(-0.32, 0.0); self.trauma = (self.trauma + 0.08).min(1.0); self.audio.land(); }
                 p.vel.y = 0.0; p.on_ground = true;
             } else if p.pos.y > fl + 0.05 { p.on_ground = false; }
+            if p.on_ground { self.safe = p.pos; } else if p.pos.y < WATER_Y - 1.0 { p.pos = self.safe; p.vel = Vec3::ZERO; }
         }
         let p = &mut self.player;
         p.iframes -= dt;
@@ -1083,8 +1116,8 @@ impl Game {
             State::Playing => self.tick(rdt, inp),
             State::Menu => {
                 self.menu_t += rdt * 0.1;
-                self.cam_pos = v3(self.menu_t.sin() * 15.0 + 3.0, 5.2, self.menu_t.cos() * 15.0);
-                let f = (v3(-2.5, 2.7, 0.0) - self.cam_pos).normalize();
+                self.cam_pos = v3(self.menu_t.sin() * 13.0, SQUARE_Y + 4.6, self.menu_t.cos() * 13.0);
+                let f = (v3(-2.5, SQUARE_Y + 3.0, 0.0) - self.cam_pos).normalize();
                 self.cam_rot = v3(f.y.asin(), (-f.x).atan2(-f.z), 0.0); self.fov = 55.0;
                 let c = self.clock;
                 for b in self.props.iter_mut() { Self::animate(b, rdt, false, 0.0, false, c); }
@@ -1101,9 +1134,9 @@ impl Game {
     }
     fn idle_fx(&mut self, dt: f32) { self.update_dying(dt); self.update_debris(dt); self.update_particles(dt); }
     fn update_particles(&mut self, dt: f32) {
-        for c in self.chunks.iter_mut() { c.life -= dt; c.vel.y -= 24.0 * dt; c.pos += c.vel * dt; if c.pos.y < c.size { c.pos.y = c.size; c.vel.y *= -0.45; c.vel.x *= 0.7; c.vel.z *= 0.7; } }
+        for c in self.chunks.iter_mut() { c.life -= dt; c.vel.y -= 24.0 * dt; c.pos += c.vel * dt; let fl = self.world.floor_at(c.pos.x, c.pos.z, c.pos.y + 0.4) + c.size; if c.pos.y < fl { c.pos.y = fl; c.vel.y *= -0.45; c.vel.x *= 0.7; c.vel.z *= 0.7; } }
         self.chunks.retain(|c| c.life > 0.0);
-        for s in self.sparks.iter_mut() { s.life -= dt; s.vel.y -= s.grav * dt; s.pos += s.vel * dt; if !s.smoke && s.pos.y < s.size { s.pos.y = s.size; s.vel = Vec3::ZERO; } }
+        for s in self.sparks.iter_mut() { s.life -= dt; s.vel.y -= s.grav * dt; s.pos += s.vel * dt; if !s.smoke { let fl = self.world.floor_at(s.pos.x, s.pos.z, s.pos.y + 0.4) + s.size; if s.pos.y < fl { s.pos.y = fl; s.vel = Vec3::ZERO; } } }
         self.sparks.retain(|s| s.life > 0.0);
         for s in self.splats.iter_mut() { s.life -= dt; } self.splats.retain(|s| s.life > 0.0);
     }
@@ -1237,7 +1270,7 @@ impl Game {
                     for g in gear { self.draws.push(Draw { mesh: self.ids.gear[g], inst: Inst::new(xf) }); }
                 }
             }
-            if d.loot.is_some() && (d.life > 4.0 || (d.life * 12.0).sin() > 0.0) { self.sprite(v3(d.pos.x, 0.1, d.pos.z), 0.06, v3(4.0, 3.2, 0.8), 0.45, 2.0, Vec3::Y * 2.6); } // a column of light so dropped gear is easy to spot
+            if d.loot.is_some() && (d.life > 4.0 || (d.life * 12.0).sin() > 0.0) { self.sprite(d.pos, 0.06, v3(4.0, 3.2, 0.8), 0.45, 2.0, Vec3::Y * 2.6); } // a column of light so dropped gear is easy to spot
         }
         // projectiles
         let shots = self.shots.clone();
@@ -1275,18 +1308,16 @@ impl Game {
         for s in &self.splats {
             let c = [(s.color >> 16) as u8, (s.color >> 8) as u8, s.color as u8, ((s.life / 4.0).min(1.0) * 217.0) as u8];
             let mt = SurfMat { layer: 0, color: c, rough: 10, metal: 0, emissive: 0, tile: 1.0 };
-            let (co, si, h) = (s.rot.cos() * s.size, s.rot.sin() * s.size, 0.03);
-            let p = |x: f32, z: f32| v3(s.x + x * co - z * si, h, s.z + x * si + z * co);
+            let (co, si) = (s.rot.cos() * s.size, s.rot.sin() * s.size);
+            let p = |x: f32, z: f32| s.pos + v3(x * co - z * si, 0.03, x * si + z * co);
             dk.quad4(mt, [p(-1.0, 1.0), p(1.0, 1.0), p(1.0, -1.0), p(-1.0, -1.0)], [Vec2::new(r.u0, r.v1), Vec2::new(r.u1, r.v1), Vec2::new(r.u1, r.v0), Vec2::new(r.u0, r.v0)]);
         }
         self.decals = dk.m;
-        // lights: muzzle flashes and blasts, then the nearest street lamps after dark
+        // lights: muzzle flashes and blasts, then the nearest lamps that are on
         for l in &self.lights_tmp { self.lights.push([l.pos.extend(l.range), l.color.extend(0.0)]); }
-        if self.pal.night > 0.25 {
-            let mut lamps: Vec<Vec3> = self.world.lamps.clone();
-            lamps.sort_by(|a, b| a.distance_squared(cam).total_cmp(&b.distance_squared(cam)));
-            for l in lamps.iter().take(22) { self.lights.push([l.extend(24.0), (v3(1.0, 0.68, 0.36) * 6.5 * self.pal.night).extend(0.0)]); }
-        }
+        let mut lamps: Vec<[Vec4; 2]> = self.world.lamps.iter().filter_map(|l| l.light(self.pal.night)).collect();
+        lamps.sort_by(|a, b| a[0].truncate().distance_squared(cam).total_cmp(&b[0].truncate().distance_squared(cam)));
+        self.lights.extend(lamps.into_iter().take(22));
         self.lights.truncate(32);
         self.spheres.sort_by(|a, b| a[0].truncate().distance_squared(cam).total_cmp(&b[0].truncate().distance_squared(cam)));
         self.spheres.truncate(48);

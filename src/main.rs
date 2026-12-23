@@ -2,14 +2,20 @@
 #![allow(dead_code, clippy::too_many_arguments, clippy::type_complexity)]
 #[macro_use]
 extern crate objc;
+mod arena;
 mod audio;
+mod backdrop;
 mod bear;
+mod dress;
 mod game;
 mod gfx;
 mod guns;
+mod house;
 mod mesh;
 mod meta;
+mod nav;
 mod tex;
+mod town;
 mod ui;
 mod world;
 
@@ -244,17 +250,26 @@ fn bot(g: &mut Game, inp: &mut Input, n: u32, god: bool) {
             if d < 2.6 && n % 30 == 0 { inp.pressed.push(KeyV); }
             inp.down.insert(if (n / 90) % 2 == 0 { KeyA } else { KeyD });
         }
-        (None, Some((_, c))) => {
-            look(g, c);
-            inp.down.insert(KeyW); inp.down.insert(ShiftLeft);
-            if n % 50 == 0 { inp.pressed.push(Space); }
-            if n % 240 == 120 { inp.pressed.push(KeyC); }
+        (None, Some((_, c))) => { // nobody in sight: walk to the nearest one the way they walk to us
+            let goal = g.bears.iter().min_by(|a, b| a.pos.distance_squared(g.player.pos).total_cmp(&b.pos.distance_squared(g.player.pos))).map_or(c, |b| b.pos);
+            walk(g, inp, n, goal);
         }
-        _ => { let c = Vec3::new(0.0, 1.5, 30.0); look(g, c); if g.player.pos.distance(c) > 6.0 { inp.down.insert(KeyW); } }
+        _ => { let c = Vec3::new(0.0, world::SQUARE_Y, 9.5); if g.player.pos.distance(c) > 6.0 { walk(g, inp, n, c); } }
     }
     if g.near_pick.is_some() && n % 20 == 0 { inp.pressed.push(KeyE); }
     if g.player.sugar >= 100.0 { inp.pressed.push(KeyF); }
     if n % 900 == 450 { inp.pressed.push([Digit1, Digit2, Digit3, Digit4][(n / 900 % 4) as usize]); }
+}
+/// Head for a place along the alleys, and up onto or off whatever is in between.
+fn walk(g: &mut Game, inp: &mut Input, n: u32, goal: Vec3) {
+    use KeyCode::*;
+    let way = g.world.nav.route(g.player.pos, goal);
+    let Some(first) = way.first() else { inp.down.insert(KeyW); if n % 40 == 0 { inp.pressed.push(Space); } return; };
+    let to = if first.jump { *first } else { let a = g.world.nav.spot(g.player.pos, false).unwrap_or(0); *way.iter().take(16).take_while(|w| !w.jump).filter(|w| g.world.nav.straight(a, w.to, false)).last().unwrap_or(first) };
+    let d = to.to - g.player.pos; let l = d.x.hypot(d.z);
+    if l > 0.05 { g.player.yaw = (-d.x).atan2(-d.z); g.player.pitch = (d.y * 0.5).atan2(l.max(1.0)).clamp(-0.6, 0.6); }
+    inp.down.insert(KeyW); if l > 2.0 { inp.down.insert(ShiftLeft); }
+    if to.jump && d.y > 0.3 { inp.down.insert(Space); if n % 20 == 0 { inp.pressed.push(Space); } }
 }
 fn headless(args: &[String]) {
     let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -393,7 +408,11 @@ fn headless(args: &[String]) {
             }
         }
         if has("--noui") { c.game.screens.clear(); }
-        if has("--cam") { c.game.cam_pos = Vec3::new(num("--x", 0.0), num("--y", 1.7), num("--z", 60.0)); c.game.cam_rot = Vec3::new(num("--pitch", 0.0), num("--yaw", 0.0), 0.0); c.game.fov = num("--fov", 75.0); }
+        if has("--cam") {
+            // --cell 19,40 stands the camera on that square of the town plan
+            let at = arg("--cell").and_then(|v| { let (i, j) = v.split_once(',')?; Some((i.parse::<f32>().ok()?, j.parse::<f32>().ok()?)) }).map(|(i, j)| { let t = &c.game.world.town; let q = t.centre(i as usize, j as usize); Vec3::new(q.x, t.cell(i as i32, j as i32).y + 1.7, q.y) }).unwrap_or(Vec3::new(0.0, 1.7, 60.0));
+            c.game.cam_pos = Vec3::new(num("--x", at.x), num("--y", at.y), num("--z", at.z)); c.game.cam_rot = Vec3::new(num("--pitch", 0.0), num("--yaw", 0.0), 0.0); c.game.fov = num("--fov", 75.0);
+        }
         if n + frames >= total { autoreleasepool(|| c.draw(None)); } else { c.inp.end_frame(); }
     }
     let (pw, ph, px) = c.r.read_pixels();
