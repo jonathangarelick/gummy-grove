@@ -371,7 +371,7 @@ impl Town {
                 if j >= QUAY { continue; }
                 let (a, b) = (q[(s + 1) % 4], q[s]); let w = a.distance(b); let low = (o.0.min(l), o.1.min(r));
                 k.quad4(CONC.shade(0.82), [v3(a.x, low.0 - 0.3, a.y), v3(b.x, low.1 - 0.3, b.y), v3(b.x, r, b.y), v3(a.x, l, a.y)], [v2(0.0, low.0), v2(w, low.1), v2(w, r), v2(0.0, l)]);
-                let drop = (l - o.0).max(r - o.1); if drop < 0.45 { continue; }
+                let drop = (l - o.0).max(r - o.1); if drop < 0.45 || matches!(c.kind, Kind::Room(_)) { continue; }
                 let tall = if drop < 1.2 { 0.3 } else if (i * 7 + j * 13 + s * 5) % 10 < 7 { 0.95 } else { 0.22 };
                 self.kerb(k, solids, &q, s, h, tall, if (i / 3 + j / 3) % 2 == 0 { BRICK } else { CONC });
             }

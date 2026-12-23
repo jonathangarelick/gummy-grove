@@ -492,19 +492,19 @@ fn furnish(s: &mut Site, top: &mut Top, n: usize, walls: &[usize]) {
         let (w, d) = (s.rng.r(2.3, 2.8), s.rng.r(2.0, 2.5)); if let Some((p, yaw)) = top.edge(&mut s.rng, w, d, true, false) { s.put(p, yaw, |s| lean_to(s, w, d, fine)); }
     } else if area >= 3 && s.rng.chance(0.2) { if let Some((p, yaw)) = top.edge(&mut s.rng, 1.5, 1.5, true, true) { s.put(p, yaw, hatch); } }
     let want = if fine { (area as f32 * s.rng.r(0.25, 0.7) + 0.55) as usize } else { (area as f32 * 0.4 * s.rng.f() + 0.3) as usize };
-    let kinds: &[u8] = if !fine { &[0, 0, 1] } else if building { &[0, 0, 1, 2, 5, 5, 6, 7, 7] } else { &[0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] };
+    let kinds: &[u8] = if !fine { &[0, 0, 1] } else if building { &[0, 0, 1, 2, 5, 5, 6, 7, 7] } else { &[0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] };
     for _ in 0..want {
         let kind = s.rng.pick(kinds);
         let (w, d, blocks) = match kind {
-            0 => (if s.rng.chance(0.5) { 2.5 } else { 4.2 }, 0.5, false), 1 => (0.3, 0.3, false), 2 => (s.rng.r(0.8, 1.3), 0.3, true), 3 => (0.8, 0.8, true), 4 | 13 => (0.5, 0.5, true),
-            5 => (1.05, 0.7, true), 6 => (1.6, 1.3, true), 7 => (0.95, 0.6, true), 8 => (1.0, 1.0, true), 9 => (1.9, 1.7, true), 10 => (2.1, 2.1, true), 11 => (1.7, 0.7, true),
+            0 => (if s.rng.chance(0.5) { 2.5 } else { 4.2 }, 0.5, false), 1 => (0.3, 0.3, false), 2 => (s.rng.r(0.8, 1.3), 0.3, true), 3 => (0.8, 0.8, true), 4 => (0.5, 0.5, true),
+            5 => (1.05, 0.7, true), 6 => (1.6, 1.3, true), 7 => (0.95, 0.6, true), 8 => (1.0, 1.0, true), 9 => (1.9, 1.7, true), 10 => (2.1, 2.1, true), 11 => (0.9, 0.6, true),
             12 => (1.3, 0.55, true), _ => (1.7, 1.7, true)
         };
         let Some((p, yaw)) = top.edge(&mut s.rng, w, d, false, blocks) else { continue };
         s.put(p, yaw, |s| match kind {
             0 => washing(s, v3(-w * 0.5, 1.8, 0.0), v3(w * 0.5, 1.8, 0.0), true), 1 => s.frame(Mat4::from_rotation_y(-yaw), aerial), 2 => tins(s, w), 3 => tyre(s), 4 => football(s.k, 0.0, 0.11, 0.0),
             5 => { let h = s.rng.r(0.4, 0.9); heap(s, 1, w, h, d); s.block(0.0, 0.0, w, d, 0.0, h, true); } 6 => sand(s), 7 => bags(s), 8 => s.frame(Mat4::from_rotation_y(-yaw), dish_big),
-            9 => table_set(s), 10 => pool(s), 11 => grill(s), 12 => speakers(s), 13 => gas(s), _ => sunbath(s)
+            9 => table_set(s), 10 => pool(s), 11 => grill(s), 12 => speakers(s), _ => sunbath(s)
         });
     }
 }
@@ -556,7 +556,7 @@ fn next_floor(s: &mut Site, top: &mut Top, walls: &[usize], fine: bool) {
         }
         if !fine || s.rng.chance(0.4) { continue; }
         let r = top.strip(&s.t.fronts[w], 0.0, 1.0, -0.2, 0.0); if top.gates.iter().any(|g| meet(&r, &[g.x, g.x, g.y, g.y], 0.75)) || top.busy.iter().any(|b| meet(&r, b, 0.0)) { continue; }
-        top.busy.push(r); let (a, b) = (x0 + 0.22, x1 - 0.22); let kind = s.rng.below(3); let h = tall * s.rng.r(0.55, 1.0); let mid = (a + b) * 0.5;
+        top.busy.push(r); let (a, b) = (x0 + 0.22, x1 - 0.22); let kind = s.rng.pick(&[0, 1, 1, 2]); let h = tall * s.rng.r(0.55, 1.0); let mid = (a + b) * 0.5;
         s.frame(xf, |s| {
             let z = -0.13; let sill = h.min(0.9); on(s.k, BRICK, b - a, sill, 0.13, mid, 0.0, z);
             if h < 1.2 { s.block(mid, z, b - a, 0.14, 0.0, sill, true); return; }
@@ -606,17 +606,18 @@ fn lean_to(s: &mut Site, w: f32, d: f32, fine: bool) {
     sheet(s.k, m, v3(-x - 0.15, lo - 0.02, z + 0.2), v3(x + 0.15, lo - 0.02, z + 0.2), v3(x + 0.15, hi + 0.03, -z), v3(-x - 0.15, hi + 0.03, -z));
     for (a, b, h) in [(-x, z, lo), (x, z, lo), (-x, -z + 0.05, hi), (x, -z + 0.05, hi)] { s.k.cyl(p, 0.035, 0.035, v3(a, 0.0, b), v3(a, h - 0.03, b), 4, false); }
     for (b, h) in [(z, lo), (-z + 0.05, hi)] { beam(s.k, p, v3(-x, h - 0.07, b), v3(x, h - 0.07, b), 0.05, 0.07); } if !fine { return; }
-    match s.rng.below(4) {
-        0 => { let c = cloth(s.sweet()); hammock(s.k, c, v3(-x, 1.5, -0.1), v3(x, 1.5, -0.1)); }
-        1 => {
+    match s.rng.below(5) {
+        0 | 1 => { let c = cloth(s.sweet()); hammock(s.k, c, v3(-x, 1.5, -0.1), v3(x, 1.5, -0.1)); }
+        2 => {
             let c = s.sweet();
             s.put(v3(-x + 0.5, 0.0, -z + 0.45), 0.0, |s| {
                 on(s.k, WHITE, 0.62, 0.86, 0.6, 0.0, 0.0, 0.0); s.k.bx(DARK, 0.42, 0.02, 0.42, 0.0, 0.87, 0.0); s.block(0.0, 0.0, 0.62, 0.6, 0.0, 0.86, true);
             });
             on(s.k, plastic(c), 0.4, 0.3, 0.55, 0.2, 0.0, -z + 0.4);
         }
-        2 => {
-            for x in [-0.55, 0.45] { let (c, r) = (plastic(if s.rng.chance(0.6) { 0xf2efe8 } else { s.rng.pick(&SWEET) }), s.rng.r(-0.4, 0.4)); s.put(v3(x, 0.0, -z + 0.5), r, |s| chair(s.k, c)); }
+        3 => {
+            let (c, r) = (plastic(if s.rng.chance(0.6) { 0xf2efe8 } else { s.rng.pick(&SWEET) }), s.rng.r(-0.4, 0.4)); s.put(v3(-0.25, 0.0, -z + 0.5), r, |s| seat(s, c));
+            let c = s.sweet(); on(s.k, plastic(c), 0.32, 0.27, 0.32, 0.35, 0.0, -z + 0.5); bottle(s.k, 0x3f7a3a, 0.35, 0.27, -z + 0.5, 0.24);
         }
         _ => { let (h, y) = (s.rng.r(0.4, 0.8), -z + 0.42); s.put(v3(0.1, 0.0, y), 0.0, |s| { heap(s, 2, 1.0, h, 1.0); s.block(0.0, 0.0, 1.0, 1.0, 0.0, h, true); }); }
     }
@@ -639,13 +640,14 @@ fn chair(k: &mut Kit, m: Mat) {
         k.cyl(m, 0.02, 0.02, v3(x * 0.215, 0.43, 0.17), v3(x * 0.235, 0.64, 0.17), 3, false);
     }
 }
+fn seat(s: &mut Site, m: Mat) { chair(s.k, m); s.block(0.0, 0.0, 0.44, 0.44, 0.0, 0.44, true); }
 fn table(k: &mut Kit, m: Mat) {
     k.bx(m, 0.74, 0.05, 0.74, 0.0, 0.715, 0.0); for (x, z) in [(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)] { k.cyl(m, 0.026, 0.026, v3(x * 1.08, 0.0, z * 1.08), v3(x, 0.69, z), 4, false); }
 }
 /// A table with chairs, a sunshade over it more often than not, and bottles left from last night.
 fn table_set(s: &mut Site) {
     let m = plastic(s.rng.pick(&[0xf2efe8, 0xf2efe8, 0xe5485d, 0xf6cd45])); table(s.k, m); let r = s.rng.r(0.0, TAU);
-    for i in 0..s.rng.below(3) + 1 { let a = r + i as f32 * 2.1; let turn = a + PI + s.rng.r(-0.4, 0.4); s.put(v3(a.sin() * 0.68, 0.0, a.cos() * 0.62), turn, |s| chair(s.k, m)); }
+    for i in 0..s.rng.below(3) + 1 { let a = r + i as f32 * 2.1; let turn = a + PI + s.rng.r(-0.4, 0.4); s.put(v3(a.sin() * 0.68, 0.0, a.cos() * 0.62), turn, |s| seat(s, m)); }
     if s.rng.chance(0.6) { parasol(s, 1.15, 2.3); }
     for _ in 0..3 { let (x, z, c) = (s.rng.r(-0.28, 0.28), s.rng.r(-0.28, 0.28), s.rng.pick(&[0x3f7a3a, 0x7a4a22, 0xe5485d])); bottle(s.k, c, x, 0.737, z, 0.24); }
     s.block(0.0, 0.0, 0.8, 0.8, 0.0, 0.74, true);
@@ -666,7 +668,7 @@ fn sand(s: &mut Site) {
     s.round(0.0, 0.0, r * 0.7, 0.0, r * 0.42, true);
     s.k.cyl(WOODP, 0.018, 0.018, v3(0.2, 0.3, 0.1), v3(0.48, 1.3, 0.2), 4, false); s.k.bxr(GREY, 0.2, 0.26, 0.02, 0.17, 0.28, 0.09, 0.0, 0.0, -0.27);
 }
-/// Bags of cement (or flour: they look the same from here).
+/// Bags of cement for the next floor, or of flour for the bakery.
 fn bags(s: &mut Site) {
     let c = s.sweet(); let mut n = 0;
     for (y, m) in [(0.0, 3), (0.15, 3), (0.3, 2)] {
@@ -753,15 +755,12 @@ fn football(k: &mut Kit, x: f32, y: f32, z: f32) {
         face(k, DARK, [c - u - v, c + u - v, c + u + v, c - u + v], d);
     }
 }
-/// A brick barbecue, lit, with two chairs' worth of friends expected.
+/// A brick barbecue, lit, with the first sausages on it.
 fn grill(s: &mut Site) {
-    on(s.k, BRICK, 0.8, 0.8, 0.52, -0.4, 0.0, 0.0); s.k.bx(DARK, 0.5, 0.3, 0.01, -0.4, 0.42, 0.262); s.k.bx(EMBER, 0.66, 0.03, 0.4, -0.4, 0.81, 0.0);
-    for i in 0..6 { let x = -0.68 + i as f32 * 0.112; s.k.cyl(GREY, 0.009, 0.009, v3(x, 0.9, -0.25), v3(x, 0.9, 0.25), 3, false); }
-    for x in [-0.78, -0.02] { on(s.k, BRICK, 0.06, 0.14, 0.52, x, 0.8, 0.0); }
-    for i in 0..4 {
-        let m = plastic(if i % 2 == 0 { 0xc9543a } else { 0xf08ab6 }); s.k.cyl(m, 0.026, 0.026, v3(-0.62 + i as f32 * 0.15, 0.93, -0.1), v3(-0.6 + i as f32 * 0.15, 0.93, 0.08), 5, false);
-    }
-    s.block(-0.4, 0.0, 0.8, 0.52, 0.0, 0.9, true); let c = plastic(s.sweet()); let r = s.rng.r(-0.7, -0.2); s.put(v3(0.45, 0.0, 0.0), r, |s| chair(s.k, c));
+    on(s.k, BRICK, 0.8, 0.8, 0.52, 0.0, 0.0, 0.0); s.k.bx(DARK, 0.5, 0.3, 0.01, 0.0, 0.42, 0.262); s.k.bx(EMBER, 0.66, 0.03, 0.4, 0.0, 0.81, 0.0);
+    for x in row(0.67, 0.112) { s.k.cyl(GREY, 0.009, 0.009, v3(x, 0.9, -0.25), v3(x, 0.9, 0.25), 3, false); } for x in [-0.37, 0.37] { on(s.k, BRICK, 0.06, 0.14, 0.52, x, 0.8, 0.0); }
+    for (i, x) in row(0.6, 0.15).enumerate() { let m = plastic(if i % 2 == 0 { 0xc9543a } else { 0xf08ab6 }); s.k.cyl(m, 0.026, 0.026, v3(x, 0.93, -0.1), v3(x + 0.02, 0.93, 0.08), 5, false); }
+    s.block(0.0, 0.0, 0.8, 0.52, 0.0, 0.9, true);
 }
 /// Loudspeakers, stacked for the weekend.
 fn speakers(s: &mut Site) {
@@ -774,13 +773,6 @@ fn speakers(s: &mut Site) {
         }
     }
     s.block(0.0, 0.0, 1.26, 0.5, 0.0, 1.15, true);
-}
-/// Gas bottles, or an old oil drum.
-fn gas(s: &mut Site) {
-    if s.rng.chance(0.5) { for x in [-0.18, 0.2] { turn(s.k, plastic(0x3a6ea8), v3(x, 0.0, 0.0), &[(0.15, 0.0), (0.17, 0.08), (0.17, 0.32), (0.08, 0.44), (0.08, 0.5)], 8); } } else {
-        let c = s.sweet(); turn(s.k, plastic(c).shade(0.85), Vec3::ZERO, &[(0.25, 0.0), (0.25, 0.28), (0.267, 0.3), (0.25, 0.32), (0.25, 0.84), (0.0, 0.83)], 10);
-    }
-    s.round(0.0, 0.0, 0.24, 0.0, 0.5, true);
 }
 /// Two striped deck chairs, facing the sun.
 fn sunbath(s: &mut Site) {
@@ -869,7 +861,7 @@ fn yards(s: &mut Site) {
     // the barber works outside when it is hot, and it is always hot
     let mut t = yard(s, 15, 43, 4, 3); s.set(&mut t, any, 2.7, 1.7, false, open_air_barber);
     s.set(&mut t, any, 1.9, 0.6, false, |s| for x in [-0.62, 0.0, 0.62] {
-        let (c, r) = (plastic(s.sweet()), s.rng.r(-0.3, 0.3)); s.put(v3(x, 0.0, 0.0), r, |s| { chair(s.k, c); s.block(0.0, 0.0, 0.46, 0.46, 0.0, 0.44, true); });
+        let (c, r) = (plastic(s.sweet()), s.rng.r(-0.3, 0.3)); s.put(v3(x, 0.0, 0.0), r, |s| seat(s, c));
     });
     s.set(&mut t, any, 1.8, 1.7, false, table_set); s.set(&mut t, any, 1.5, 0.3, false, |s| tins(s, 1.5)); s.set(&mut t, any, 1.2, 0.3, false, |s| tins(s, 1.2));
     s.set(&mut t, any, 0.4, 0.4, true, |s| lamp_post(s, 3.6)); for u in [0.3, 0.68] { if let Some((a, b)) = across(s, &t, 3.9, true, u) { bulbs(s, a, b); } }
@@ -900,7 +892,7 @@ fn yards(s: &mut Site) {
         for (x, z) in [(-0.16, 0.1), (0.18, -0.08)] {
             ball(s.k, plastic(0x7a9a3a), x, 0.74, z, 0.1); s.k.bx(plastic(CREAM), 0.1, 0.02, 0.1, x, 0.93, z); rod(s.k, plastic(0xe5485d), 0.008, v3(x, 0.9, z), v3(x + 0.05, 1.1, z + 0.02));
         }
-        let c = plastic(0xf2efe8); s.put(v3(-0.1, 0.0, 0.62), PI, |s| chair(s.k, c)); s.put(v3(0.66, 0.0, 0.0), -1.4, |s| { chair(s.k, c); guitar(s); });
+        let c = plastic(0xf2efe8); s.put(v3(-0.1, 0.0, 0.62), PI, |s| seat(s, c)); s.put(v3(0.66, 0.0, 0.0), -1.4, |s| { seat(s, c); guitar(s); });
         s.block(0.0, 0.0, 0.78, 0.78, 0.0, 0.74, true);
     });
     s.set(&mut t, any, 0.4, 0.4, true, |s| lamp_post(s, 3.6)); for u in [0.25, 0.6] { if let Some((a, b)) = across(s, &t, 3.8, false, u) { bulbs(s, a, b); } }
@@ -1462,7 +1454,7 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
             });
             s.set(t, so + ea, 1.5, 1.4, true, |s| {
                 let r = s.at.king; table(s.k, WHITE); s.block(0.0, 0.0, 0.76, 0.76, 0.0, 0.74, true);
-                for (x, z, a) in [(-0.62, 0.0, 1.5), (0.0, 0.62, 3.2), (0.6, 0.1, -1.7)] { let c = plastic(s.sweet()); s.put(v3(x * 0.9, 0.0, z * 0.9), a, |s| chair(s.k, c)); }
+                for (x, z, a) in [(-0.62, 0.0, 1.5), (0.0, 0.62, 3.2), (0.6, 0.1, -1.7)] { let c = plastic(s.sweet()); s.put(v3(x * 0.9, 0.0, z * 0.9), a, |s| seat(s, c)); }
                 turn(s.k, plastic(0xf6cd45), v3(0.0, 0.74, 0.0), &[(0.08, 0.0), (0.17, 0.08), (0.14, 0.06), (0.0, 0.04)], 9);
                 for (x, z, c) in [(-0.05, 0.03, 0xe5485d), (0.06, 0.05, 0xf58c3f), (0.0, -0.07, 0x7dcfa6)] { lump(s.k, plastic(c), 0.09, 0.085, 0.09, x, 0.79, z); }
                 picture(s, r, 0x7fd0d8, 0.0, 1.55, -0.72, 0.6, 0.6);
@@ -1503,13 +1495,13 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
             });
             s.set(t, so + no, 1.6, 1.4, false, |s| {
                 let m = plastic(0xe5485d); table(s.k, m); s.block(0.0, 0.0, 0.76, 0.76, 0.0, 0.74, true);
-                for (x, z, a) in [(-0.62, 0.1, 1.4), (0.62, 0.0, -1.5), (0.05, 0.6, 3.0)] { s.put(v3(x * 0.95, 0.0, z * 0.9), a, |s| chair(s.k, m)); } football(s.k, 0.1, 0.84, 0.05);
+                for (x, z, a) in [(-0.62, 0.1, 1.4), (0.62, 0.0, -1.5), (0.05, 0.6, 3.0)] { s.put(v3(x * 0.95, 0.0, z * 0.9), a, |s| seat(s, m)); } football(s.k, 0.1, 0.84, 0.05);
             });
             let e = t.size(); let (p, yaw, _) = t.at(v2(e.x * 0.46, e.y * 0.42));
             s.put(p, yaw, |s| {
                 for i in 0..19 {
                     let (a, r) = (i as f32 * 2.4, 0.125 * (i as f32).sqrt()); let (c, y) = (s.sweet(), 2.22 + (i % 3) as f32 * 0.16 - 0.1 * (1.0 - r));
-                    s.k.ellipsoid(mat(L_FLAT, c, 0.12, 0.0), v3(0.135, 0.165, 0.135), v3(a.sin() * r, y, a.cos() * r), 7, false);
+                    s.k.ellipsoid(mat(L_FLAT, c, 0.12, 0.0), v3(0.135, 0.165, 0.135), v3(a.sin() * r, y, a.cos() * r), 12, false);
                 }
                 let hoop = [(0.2, 2.74), (0.6, 2.58), (0.72, 2.32), (0.55, 2.08), (0.25, 1.99)];
                 let p = |i: usize, j: usize| { let (a, (r, y)) = (i as f32 / 12.0 * TAU, hoop[j]); v3(a.sin() * r, y, a.cos() * r) };
@@ -1604,7 +1596,7 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
                         for j in 0..3 { let c = plastic(SWEET[(i * 3 + j) % 8]).glow(0.3); s.k.rect_xy(c, -0.2 + j as f32 * 0.14, -0.12 + j as f32 * 0.14, 0.9, 0.96 + 0.07 * j as f32, -0.096); }
                         on(s.k, DARK, 0.4, 0.025, 0.14, 0.0, 0.74, 0.13); on(s.k, DARK, 0.18, 0.42, 0.42, -0.3, 0.0, 0.0); s.block(0.0, 0.0, 0.92, 0.58, 0.0, 0.74, true);
                     });
-                    let (c, r) = (plastic(s.sweet()), s.rng.r(-0.3, 0.3)); s.put(v3(0.05, 0.0, 0.3), PI + r, |s| chair(s.k, c));
+                    let (c, r) = (plastic(s.sweet()), s.rng.r(-0.3, 0.3)); s.put(v3(0.05, 0.0, 0.3), PI + r, |s| seat(s, c));
                 });
             }
             let (p, yaw, _) = t.at(t.size() * 0.5);
@@ -1693,7 +1685,7 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
             });
             for c in [0x24262b, 0x9a2f3a] {
                 s.set(t, so + ea, 1.2, 1.15, false, |s| {
-                    s.frame(Mat4::from_translation(v3(0.0, 0.0, -0.3)), |s| sewing_machine(s, c)); let m = plastic(s.sweet()); s.put(v3(0.0, 0.0, 0.32), PI, |s| chair(s.k, m));
+                    s.frame(Mat4::from_translation(v3(0.0, 0.0, -0.3)), |s| sewing_machine(s, c)); let m = plastic(s.sweet()); s.put(v3(0.0, 0.0, 0.32), PI, |s| seat(s, m));
                 });
             }
             let e = t.size(); let c = e * v2(0.47, 0.42);
@@ -1970,7 +1962,7 @@ fn studio(s: &mut Site) {
     }
     for (a, b) in [(v3(0.62, 0.78, -0.5), v3(0.62, 1.2, -0.5)), (v3(0.62, 1.2, -0.5), v3(0.2, 1.32, -0.1)), (v3(0.2, 1.32, -0.1), v3(0.08, 1.2, 0.05))] { k.cyl(DARK, 0.013, 0.013, a, b, 5, false); }
     turn(k, CHROME, v3(0.08, 1.05, 0.05), &[(0.0, 0.0), (0.04, 0.03), (0.045, 0.1), (0.03, 0.16)], 8); k.bx(plastic(0xe5485d).glow(0.4), 0.42, 0.14, 0.06, 0.0, 2.36, -0.68);
-    s.block(0.0, -0.25, 2.8, 0.8, 0.0, 0.8, true); let c = plastic(0xe5485d); s.put(v3(-0.1, 0.0, 0.42), PI + 0.3, |s| chair(s.k, c));
+    s.block(0.0, -0.25, 2.8, 0.8, 0.0, 0.8, true); let c = plastic(0xe5485d); s.put(v3(-0.1, 0.0, 0.42), PI + 0.3, |s| seat(s, c));
 }
 /// Oil, grease, and something green nobody has opened in years.
 fn tins_oil(s: &mut Site) {
