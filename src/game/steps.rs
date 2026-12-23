@@ -53,6 +53,19 @@ impl Game {
         if s.act == Do::Take { if let Some(d) = self.debris.iter().find(|d| d.loot == Some(Loot::List)) { return Some(d.pos); } }
         run.goals.get(run.step).copied()
     }
+    /// The marker stands at the last corner of the way that you can see from here, or at the goal itself once that is in view.
+    fn lead(&mut self, dt: f32) {
+        let Some(g) = self.goal() else { self.lead = None; return }; self.world.nav.lead(g, dt);
+        self.lead_t -= dt; if self.lead_t > 0.0 { return; } self.lead_t = 0.1;
+        let (eye, pp) = (self.cam_pos, self.player.pos); let w = &self.world; let sees = |p: Vec3| w.seg_blocked(eye, p) < 0.0; let straight = (g + Vec3::Y * 1.2, g.distance(pp));
+        let (mut to, mut hidden) = (straight, 0);
+        if straight.1 > 45.0 || !sees(straight.0) {
+            let Some((way, far)) = w.nav.ahead(pp, 45.0) else { if self.lead.is_none() { self.lead = Some(straight); } return }; // in mid-air: it stays where it was
+            to = (way[way.len().min(5) - 1] + Vec3::Y * 1.2, far);
+            for p in way.iter().skip(4).step_by(2) { let p = *p + Vec3::Y * 1.2; if sees(p) { to.0 = p; hidden = 0; } else { hidden += 1; if hidden > 2 { break; } } }
+        }
+        self.lead = Some(match self.lead { Some((p, _)) if p.distance(to.0) < 30.0 => (p.lerp(to.0, 0.45), to.1), _ => to }); // it glides from one to the next
+    }
     /// Everything there is to read or hear right now, for the test player's log.
     pub fn heard(&self) -> Vec<String> {
         let mut v: Vec<String> = self.bubbles.iter().filter(|u| self.bears.iter().any(|b| b.id == u.bear && b.tell < 0.0)).map(|u| format!("bear   {}", u.text)).collect();
@@ -167,7 +180,7 @@ impl Game {
 
     // ───────────────────────── one place after another ─────────────────────────
     pub(super) fn update_steps(&mut self, dt: f32) {
-        self.gossip(dt); self.roll_call(dt);
+        self.gossip(dt); self.roll_call(dt); self.lead(dt);
         let (pp, left) = (self.player.pos, self.bears.iter().any(|b| b.rank > 0)); let awake = self.bears.iter().filter(|b| b.awake).count();
         let Some(run) = self.run.as_mut() else { return }; let Some(plan) = run.plan else { return };
         if let Some(i) = plan.steps.iter().position(|s| s.act == Do::Roll) { if run.step < i && (run.alarm || !left) { run.step = i; } } // no point in sneaking up on them now
@@ -184,7 +197,7 @@ impl Game {
         if s.act == Do::Flee { run.spawn_t = 0.8; run.spawned = 0; }
         self.radio_q.clear(); self.radio.1 = self.radio.1.min(0.3); self.radio_q.extend(s.radio);
         if s.act == Do::Flee { self.audio.whistle(); self.announce("NOW THEY KNOW", 0); self.wake(pp, 1e4); self.note = self.note.min(0.4); } else { self.audio.next(); }
-        self.checkpoint();
+        self.lead_t = 0.0; self.checkpoint();
     }
     fn checkpoint(&mut self) {
         let p = &self.player; let Some(run) = self.run.as_mut() else { return };
@@ -206,7 +219,7 @@ impl Game {
         }
         if let Some(r) = self.run.as_mut() { r.step = s.step; r.hold = 0.0; r.alarm = s.alarm; r.talk = s.talk; r.roll = Roll::default(); r.list = false; r.spawned = 0; r.spawn_t = 1.5; }
         let st = &steps[s.step]; if !matches!(st.act, Do::Reach | Do::Roll | Do::Take) { if let Some(r) = self.run.as_mut() { r.list = true; } }
-        self.state = State::Playing; self.cut = true; self.note = 0.0; self.show_card("One more time", st.label, ""); self.audio.music(0.2); self.audio.muffle(false); self.muffled = false;
+        self.state = State::Playing; self.cut = true; self.note = 0.0; self.lead = None; self.show_card("One more time", st.label, ""); self.audio.music(0.2); self.audio.muffle(false); self.muffled = false;
         true
     }
     /// Is this one of those missions, and are you on your way out?

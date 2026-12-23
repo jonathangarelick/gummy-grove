@@ -25,7 +25,7 @@ struct Field { d: Vec<u16>, next: Vec<u16>, ring: Vec<Vec<u32>>, at: u32, left: 
 pub struct Nav {
     start: Vec<u32>, y: Vec<f32>, col: Vec<u32>, near: Vec<[u32; 8]>,
     into: (Vec<u32>, Vec<(u32, u16)>), out: (Vec<u32>, Vec<(u32, u16)>), // jumps that end at, and begin at, each spot
-    big: Vec<bool>, field: [Field; 2],
+    big: Vec<bool>, field: [Field; 3], // for bears, for the King, and for showing you the way
 }
 /// Where to head next, and whether it takes a jump to get there.
 #[derive(Clone, Copy, Debug)]
@@ -102,16 +102,18 @@ impl Nav {
     }
     /// Keep the map of distances fresh: call every step with where everyone wants to be.
     pub fn seek(&mut self, goal: Vec3, dt: f32, king: bool) { for b in 0..if king { 2 } else { 1 } { self.spread(b, goal, dt, 14000); } }
+    /// The distances to where you are supposed to go. You would rather walk round than climb.
+    pub fn lead(&mut self, goal: Vec3, dt: f32) { self.spread(2, goal, dt, 14000); }
     /// The same, all at once.
     pub fn seek_now(&mut self, goal: Vec3, king: bool) { for b in 0..if king { 2 } else { 1 } { self.field[b].busy = false; self.field[b].age = 99.0; self.spread(b, goal, 0.0, usize::MAX); } }
     fn spread(&mut self, b: usize, goal: Vec3, dt: f32, budget: usize) {
         let mut f = std::mem::take(&mut self.field[b]); f.age += dt; let big = b == 1;
-        if !f.busy && f.age > 0.1 && (f.goal.distance(goal) > 0.5 || f.age > 2.0) {
+        if !f.busy && f.age > 0.1 && (f.goal.distance(goal) > 0.5 || (f.age > 2.0 && b < 2)) {
             f.next.fill(FAR); for r in &mut f.ring { r.clear(); } f.at = 0; f.left = 0; f.busy = true; f.goal = goal; f.age = 0.0;
             let mut seeds: Vec<(u32, u16)> = Vec::new();
             if let Some(n) = self.spot(goal, big) { if self.y[n as usize] > goal.y - 1.2 || big { seeds.push((n, 0)); } }
             // somewhere they cannot follow (or in mid-air): get as close as possible instead
-            let reach = if big { 24 } else { 9 }; let (i, j) = (ci(goal.x), ci(goal.z));
+            let reach = if big { 24 } else if b == 2 && !seeds.is_empty() { -1 } else { 9 }; let (i, j) = (ci(goal.x), ci(goal.z));
             for c in -reach..=reach { for a in -reach..=reach { for n in self.at(i + a, j + c) { if big && !self.big[n as usize] { continue; } let h = (a as f32).hypot(c as f32) * 6.0; let dy = (self.y[n as usize] - goal.y).abs(); if h < reach as f32 * 6.0 { seeds.push((n, (h + dy * 25.0 + 60.0).min(250.0) as u16)); } } } }
             for (n, d) in seeds { if d < f.next[n as usize] { f.next[n as usize] = d; f.ring[(d % 256) as usize].push(n); f.left += 1; } }
         }
@@ -125,7 +127,7 @@ impl Nav {
             left -= 1;
             let mut go = |m: u32, c: u16| { let e = d.saturating_add(c); if e < f.next[m as usize] && e < FAR - 300 { f.next[m as usize] = e; f.ring[(e % 256) as usize].push(m); f.left += 1; } };
             for (k, &m) in self.near[n as usize].iter().enumerate() { if m != NONE && (!big || self.big[m as usize]) { go(m, if k < 4 { 6 } else { 9 }); } }
-            if !big { for e in &self.into.1[self.into.0[n as usize] as usize..self.into.0[n as usize + 1] as usize] { go(e.0, e.1); } }
+            if !big { for e in &self.into.1[self.into.0[n as usize] as usize..self.into.0[n as usize + 1] as usize] { go(e.0, if b == 2 && self.y[e.0 as usize] < self.y[n as usize] { 250 } else { e.1 }); } }
         }
         self.field[b] = f;
     }
@@ -157,6 +159,17 @@ impl Nav {
             n = to.1; best = Some(Way { to: self.pos(n), jump: false });
         }
         best
+    }
+    /// The next stretch of your way, spot by spot, and how many metres it is altogether.
+    pub fn ahead(&self, from: Vec3, reach: f32) -> Option<(Vec<Vec3>, f32)> {
+        let f = &self.field[2].d; let mut n = self.spot(from, false)?; let far = f[n as usize]; if far == FAR { return None; }
+        let mut v = vec![self.pos(n)];
+        while ((far - f[n as usize]) as f32) < reach * 10.0 {
+            let jumps = self.out.1[self.out.0[n as usize] as usize..self.out.0[n as usize + 1] as usize].iter().map(|e| e.0);
+            let Some(m) = self.near[n as usize].iter().copied().filter(|&m| m != NONE).chain(jumps).min_by_key(|&m| f[m as usize]).filter(|&m| f[m as usize] < f[n as usize]) else { break };
+            n = m; v.push(self.pos(n));
+        }
+        Some((v, far as f32 * 0.1))
     }
     /// The whole way between two places, for anyone who is not after you.
     pub fn route(&self, from: Vec3, to: Vec3) -> Vec<Way> {

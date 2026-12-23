@@ -84,10 +84,9 @@ impl Game {
         // who has answered to his name
         for b in self.bears.iter().filter(|b| b.ticked && !b.awake) { if let Some((x, y, d)) = self.project(ui, b.pos + Vec3::Y * (2.2 * b.s + 0.1)) { let s = 17.0 * (16.0 / d.max(8.0)).clamp(0.75, 1.3); check(ui, x, y + 1.5, s, fade(INK, 0.8)); check(ui, x, y, s, MINT); } }
         // where to go next
-        if let (Some(g), false, Some(st)) = (self.goal(), intro, self.step()) {
-            let d = g.distance(self.player.pos);
-            if st.act != Do::Roll || d > 34.0 {
-                let (x, y, seen) = self.mark(ui, g + Vec3::Y * 1.4); let a = if seen { ((d - 1.0) / 4.0).clamp(0.25, 1.0) } else { 0.8 };
+        if let (Some((g, d)), false, Some(st)) = (self.lead, intro, self.step()) {
+            if st.act != Do::Roll || self.goal().is_some_and(|g| g.distance(self.player.pos) > 34.0) {
+                let (x, y, seen) = self.mark(ui, g); let a = if seen { ((d - 1.0) / 4.0).clamp(0.25, 1.0) } else { 0.8 };
                 ui.rect_rot(x, y, 15.0, 15.0, 0.785, 3.0, fade(INK, 0.7 * a)); ui.rect_rot(x, y, 10.0, 10.0, 0.785, 2.0, fade(SUN, a)); ui.label(x, y + 13.0, 12.0, fade(WHITE, a), &format!("{:.0} m", d), 1);
             }
         }

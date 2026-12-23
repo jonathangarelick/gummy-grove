@@ -210,7 +210,7 @@ pub struct Game {
     pub guns: Vec<Gun>, pub gi: usize, last_gi: usize, sw_t: f32, sw_to: Option<usize>, pub reload_t: f32, fire_cool: f32, pub ads_t: f32, recoil: f32, pump_t: f32, sway_x: f32, sway_y: f32, pub cross_bloom: f32, barrel_spin: f32,
     bark_cd: f32, chain_n: u32, chain_t: f32, next_id: u32, rush_fx: f32,
     pub bears: Vec<Bear>, dying: Vec<Bear>, props: Vec<Bear>, shots: Vec<Shot>, pub ebullets: Vec<EBullet>, bits: Vec<Bit>, pub debris: Vec<Debris>, chunks: Vec<Chunk>, sparks: Vec<Spark>, splats: Vec<Splat>, beams: Vec<Beam>, booms: Vec<Boom>, flashes: Vec<Flash>, lights_tmp: Vec<TempLight>, pending_booms: Vec<Vec3>,
-    pub floats: Vec<Float>, pub bubbles: Vec<Bubble>, pub feed: Vec<(String, f32)>, pub announce: (String, u8, f32), pub card: (String, String, String, f32), pub radio_q: Vec<&'static str>, pub radio: (&'static str, f32), pub hit_mark: (f32, bool, bool), pub dmg_dirs: Vec<(f32, f32)>, pub note: f32,
+    pub floats: Vec<Float>, pub bubbles: Vec<Bubble>, pub feed: Vec<(String, f32)>, pub announce: (String, u8, f32), pub card: (String, String, String, f32), pub radio_q: Vec<&'static str>, pub radio: (&'static str, f32), pub hit_mark: (f32, bool, bool), pub dmg_dirs: Vec<(f32, f32)>, pub note: f32, pub lead: Option<(Vec3, f32)>, lead_t: f32,
     // camera and per-frame scene
     pub vm_sun: f32, sun_t: f32, sun_hit: f32, pub cam_pos: Vec3, pub cam_rot: Vec3, pub fov: f32, cam_fwd: Vec3, cam_right: Vec3, cam_up: Vec3, gun_pos: Vec3, gun_rot: Vec3, dot_off: Vec2, pub scoped: bool,
     pub draws: Vec<Draw>, pub vm_draws: Vec<Draw>, pub gummies: Vec<GummyU>, pub sprites: Vec<Sprite>, pub lights: Vec<[Vec4; 2]>, pub spheres: Vec<[Vec4; 2]>, pub decals: Mesh, pub extra: Vec<Draw>,
@@ -239,7 +239,7 @@ impl Game {
             safe: Vec3::ZERO, mantle: None, intro: None, near_pick: None, guns: base_guns(), gi: 0, last_gi: 0, sw_t: 1.0, sw_to: None, reload_t: 0.0, fire_cool: 0.0, ads_t: 0.0, recoil: 0.0, pump_t: 0.0, sway_x: 0.0, sway_y: 0.0, cross_bloom: 0.0, barrel_spin: 0.0,
             bark_cd: 0.0, chain_n: 0, chain_t: 0.0, next_id: 1, rush_fx: 0.0,
             bears: Vec::new(), dying: Vec::new(), props: Vec::new(), shots: Vec::new(), ebullets: Vec::new(), bits: Vec::new(), debris: Vec::new(), chunks: Vec::new(), sparks: Vec::new(), splats: Vec::new(), beams: Vec::new(), booms: Vec::new(), flashes: Vec::new(), lights_tmp: Vec::new(), pending_booms: Vec::new(),
-            floats: Vec::new(), bubbles: Vec::new(), feed: Vec::new(), announce: (String::new(), 0, 9.0), card: (String::new(), String::new(), String::new(), 0.0), radio_q: Vec::new(), radio: ("", 0.0), hit_mark: (9.0, false, false), dmg_dirs: Vec::new(), note: 0.0,
+            floats: Vec::new(), bubbles: Vec::new(), feed: Vec::new(), announce: (String::new(), 0, 9.0), card: (String::new(), String::new(), String::new(), 0.0), radio_q: Vec::new(), radio: ("", 0.0), hit_mark: (9.0, false, false), dmg_dirs: Vec::new(), note: 0.0, lead: None, lead_t: 0.0,
             vm_sun: 1.0, sun_t: 0.0, sun_hit: 1.0, cam_pos: v3(0.0, 5.0, 15.0), cam_rot: Vec3::ZERO, fov: 55.0, cam_fwd: Vec3::NEG_Z, cam_right: Vec3::X, cam_up: Vec3::Y, gun_pos: Vec3::ZERO, gun_rot: Vec3::ZERO, dot_off: Vec2::ZERO, scoped: false,
             draws: Vec::new(), vm_draws: Vec::new(), gummies: Vec::new(), sprites: Vec::new(), lights: Vec::new(), spheres: Vec::new(), decals: Mesh::default(), extra: Vec::new(),
         };
@@ -809,7 +809,7 @@ impl Game {
     fn clear_all(&mut self) {
         self.bears.clear(); self.dying.clear(); self.props.clear(); self.shots.clear(); self.ebullets.clear(); self.bits.clear(); self.debris.clear(); self.chunks.clear(); self.sparks.clear(); self.splats.clear();
         self.beams.clear(); self.booms.clear(); self.flashes.clear(); self.lights_tmp.clear(); self.pending_booms.clear(); self.floats.clear(); self.bubbles.clear(); self.feed.clear(); self.radio_q.clear(); self.radio = ("", 0.0); self.dmg_dirs.clear();
-        self.tokens = 0; self.near_pick = None; self.note = 0.0;
+        self.tokens = 0; self.near_pick = None; self.note = 0.0; self.lead = None;
     }
     pub fn obj_text(&self) -> String {
         let Some(run) = &self.run else { return String::new() };
