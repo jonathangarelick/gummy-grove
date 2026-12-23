@@ -660,9 +660,19 @@ impl Bench<'_> {
     }
     /// Nets in a heap with their floats still on, and a coil of rope.
     fn nets(&mut self) {
-        let m = mat(L_FABRIC, self.rng.pick(&[0x3f8f86, 0x4a7fb0, 0xc07a4a]), 0.0, 0.0).tile(0.22); let k = &mut self.k;
-        egg(k, v3(-0.25, 0.0, 0.0), v3(0.95, 0.42, 0.7), [0.0, 90.0], [0.0, 360.0], (4, 14), all(m));
-        egg(k, v3(0.35, 0.0, 0.2), v3(0.7, 0.3, 0.6), [0.0, 90.0], [0.0, 360.0], (4, 12), all(m.shade(0.85)));
+        let hex = self.rng.pick(&[0x2f8f84, 0x3f78b8, 0xd07a3a]); let (under, line, k) = (mat(L_FABRIC, hex, 0.0, 0.0).tile(0.5).shade(0.3), mat(L_FLAT, hex, 0.8, 0.0).shade(1.25), &mut self.k);
+        for (c, r, n) in [(v3(-0.25, 0.0, 0.0), v3(0.95, 0.46, 0.7), 22), (v3(0.4, 0.0, 0.22), v3(0.72, 0.32, 0.62), 18)] {
+            // folds that run down from the top, and the mesh over them in both directions
+            let p = |t: f32, a: f32, up: f32| {
+                let (s, y) = ((t * PI / 2.0).sin(), (t * PI / 2.0).cos()); let f = 1.0 + up + 0.09 * t * (a * 5.0 + c.x * 9.0).sin();
+                c + v3(r.x * s * a.sin() * f, r.y * y * (1.0 + up) + 0.01, r.z * s * a.cos() * f)
+            };
+            skin(k, &(0..=4).rev().map(|i| (0..=16).map(|j| p(i as f32 / 4.0, j as f32 / 16.0 * TAU, 0.0)).collect()).collect::<Vec<Vec<Vec3>>>(), true, all(under));
+            for i in 0..n * 2 {
+                let q = |t: f32, o: f32| p(t, (i / 2) as f32 / n as f32 * TAU + (t * 1.5) * if i % 2 == 0 { 1.0 } else { -1.0 } + o / t.max(0.12), 0.035);
+                for j in 1..5 { let (a, b) = (j as f32 * 0.2, j as f32 * 0.2 + 0.2); k.quad(line, q(a, -0.013), q(a, 0.013), q(b, 0.013), q(b, -0.013)); }
+            }
+        }
         for i in 0..11 {
             let a = i as f32 / 11.0 * TAU;
             bead(k, mat(L_FLAT, if i % 3 == 0 { CREAM } else { 0xff7a2a }, 0.5, 0.0), v3(0.1, 0.075, 0.075), v3(a.cos() * 0.86 - 0.1, 0.26 + 0.1 * (a * 3.0).sin(), a.sin() * 0.62));
@@ -676,24 +686,28 @@ impl Bench<'_> {
     /// King Gummy in jelly on his plinth, with what people had to bring him.
     fn king(&mut self) {
         let (hex, pose) = (self.rng.pick(&[0xff3b4e, 0x3fd45c, 0xffc21f, 0xff8a1f, 0xa050e8]), self.rng.pick(&[0u8, 0, 1])); let (rose, king, viva) = (paint(0xeeb7a8), self.at.king, self.at.tags[0]);
-        self.k.bx(CONC, 3.5, 0.3, 3.5, 0.0, 0.15, 0.0).bx(rose, 2.6, 1.1, 2.6, 0.0, 0.85, 0.0).bx(GOLD, 2.68, 0.09, 2.68, 0.0, 0.36, 0.0).bx(CONC, 2.96, 0.2, 2.96, 0.0, 1.5, 0.0)
-            .bx(GOLD, 2.7, 0.06, 2.7, 0.0, 1.37, 0.0);
+        self.k.bx(CONC, 3.5, 0.3, 3.5, 0.0, 0.15, 0.0).bx(rose, 2.7, 1.1, 2.7, 0.0, 0.85, 0.0).bx(GOLD, 2.78, 0.09, 2.78, 0.0, 0.36, 0.0).bx(CONC, 3.1, 0.2, 3.1, 0.0, 1.5, 0.0)
+            .bx(GOLD, 2.8, 0.06, 2.8, 0.0, 1.37, 0.0);
+        self.nest(at3(0.0, 1.6, 0.0), |b| {
+            pillow(&mut b.k, 3.0, 0.3, 2.7, cloth(0xb3123a));
+            for i in 0..4 { let (x, z) = ([-1.36, 1.36][i % 2], [-1.2, 1.2][i / 2]); b.k.ellipsoid(GOLD, v3(0.1, 0.12, 0.1), v3(x, 0.15, z), 7, false); }
+        });
         for i in 0..4 {
             self.nest(ry(i as f32 * PI / 2.0), |b| {
-                decal(&mut b.dk, king, if i == 0 { -0.95 } else { 0.0 }, 0.86, 1.306, 0.55, 0.55 / king.aspect, 0x8a2030, 0.95, 0.0, 0.7);
-                if i == 0 { decal(&mut b.dk, viva, 0.32, 0.86, 1.306, 1.75, 1.75 / viva.aspect, 0x8a2030, 0.95, 0.03, 0.7); }
+                decal(&mut b.dk, king, if i == 0 { -0.95 } else { 0.0 }, 0.86, 1.356, 0.55, 0.55 / king.aspect, 0x8a2030, 0.95, 0.0, 0.7);
+                if i == 0 { decal(&mut b.dk, viva, 0.32, 0.86, 1.356, 1.75, 1.75 / viva.aspect, 0x8a2030, 0.95, 0.03, 0.7); }
             });
         }
         for s in [-1.0, 1.0] {
-            let c = self.rng.below(7); self.nest(at3(s * 1.5, 0.3, 1.5) * ry(if s > 0.0 { PI } else { 0.0 }), |b| cane(&mut b.k, 2.5, 0.07, 0xe8203c));
-            self.nest(at3(s * 0.95, 0.3, 1.5), |b| { b.nest(at3(0.0, 0.16, 0.0) * ry(s * 0.4), |b| wrapped(&mut b.k, 0.16, 0.17, SWEET[c], 8)); });
+            let c = self.rng.below(7); self.nest(at3(s * 1.64, 0.3, 1.64) * ry(if s > 0.0 { PI } else { 0.0 }), |b| cane(&mut b.k, 2.5, 0.07, 0xe8203c));
+            self.nest(at3(s * 0.95, 0.3, 1.56), |b| { b.nest(at3(0.0, 0.16, 0.0) * ry(s * 0.4), |b| wrapped(&mut b.k, 0.16, 0.17, SWEET[c], 8)); });
         }
         for (i, x) in [-0.35, 0.0, 0.32].into_iter().enumerate() {
             let c = self.rng.pick(&SWEET[..7]);
-            self.nest(at3(x, 0.3, 1.5), |b| if i == 1 { jar(&mut b.k, 0.14, 0.36, c) } else { turn(&mut b.k, &[(0.13, 0.0), (0.14, 0.05), (0.11, 0.14), (0.0, 0.2)], 10, 0.0, all(soft(c))) });
+            self.nest(at3(x, 0.3, 1.56), |b| if i == 1 { jar(&mut b.k, 0.14, 0.36, c) } else { turn(&mut b.k, &[(0.13, 0.0), (0.14, 0.05), (0.11, 0.14), (0.0, 0.2)], 10, 0.0, all(soft(c))) });
         }
-        self.statues.push(Statue { pos: v3(0.0, 1.6, 0.0), scale: 3.4, yaw: 0.0, color: hex, pose, crown: true }); self.boxy(0.0, 0.0, 1.75, 1.75, 0.0, 0.3, true);
-        self.boxy(0.0, 0.0, 1.45, 1.45, 0.0, 1.6, true); self.disc(0.0, 0.1, 1.75, 1.6, 8.0, false);
+        self.statues.push(Statue { pos: v3(0.0, 1.56, -0.25), scale: 3.4, yaw: 0.0, color: hex, pose, crown: true }); self.boxy(0.0, 0.0, 1.75, 1.75, 0.0, 0.3, true);
+        self.boxy(0.0, 0.0, 1.48, 1.48, 0.0, 1.6, true); self.disc(0.0, -0.1, 1.64, 1.6, 8.0, false);
     }
     /// So that nobody misses a word of the King's speeches.
     fn speakers(&mut self) {
@@ -1072,7 +1086,7 @@ impl<'a> Walk<'_, 'a> {
     /// Put a thing as near to `q` as it goes, facing `look`.
     fn around(&mut self, q: Vec2, y: f32, look: Vec2, make: Make<'a>) -> bool {
         let t = self.bench(make); let mut spots: Vec<(f32, Vec3, f32)> = Vec::new();
-        for i in 0..40 {
+        for i in 0..120 {
             let p = q + v2(self.rng.r(-3.4, 3.4), self.rng.r(-3.4, 3.4)); if y == SQUARE_Y && p.length() < 15.2 { continue; } let d = look - p; let a = d.x.atan2(d.y);
             spots.push((q.distance(p), v3(p.x, y, p.y), if i % 2 == 0 { a } else { (a / (PI / 2.0)).round() * PI / 2.0 }));
         }
