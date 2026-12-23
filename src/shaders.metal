@@ -163,13 +163,13 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     }
     float rough = in.mat.y > 0.004 ? in.mat.y : nr.z, metal = in.mat.z, bump = 1.0; float3 tint = in.color.rgb, alb = a.rgb * tint * tone, edge = float3(0.0);
     float glow = 0.0;
-    if (layer == HILL) { alb = a.rgb * mix(tint * tone, float3(1.0), saturate(a.a * 2.0)); glow = saturate(a.a * 2.0 - 1.0); }
+    if (layer == HILL) { alb = a.rgb * mix(mix(tint, float3(luma(tint)), 0.25) * tone, float3(1.0), saturate(a.a * 2.0)); glow = saturate(a.a * 2.0 - 1.0); }
     else if (layer == TILES) { alb = a.rgb * mix(tint, float3(1.0), a.a); }
     else if (layer == CORR || layer == SHUTTER || layer == IRON || layer == DOOR) {
         // old paint: chalky where the sun gets at it, gone where the damp does
         float cut = mix(0.985, 0.76, far.z * far.z), soft = clamp(px * 6.0, 0.02, 0.5), bare = saturate((a.a - cut) / soft + 0.5);
         alb = mix(alb, float3(luma(alb)) * 1.1 + 0.03, 0.22 * far.w);
-        float3 under = layer == DOOR ? float3(0.2, 0.125, 0.07) * (0.7 + 0.6 * mid.y) : texA.sample(sRep, uv * 1.3, RUSTY, gradient2d(du1 * 1.3, du2 * 1.3)).rgb;
+        float3 under = layer == DOOR || (layer == SHUTTER && metal < 0.01) ? float3(0.24, 0.165, 0.1) * (0.7 + 0.6 * mid.y) : texA.sample(sRep, uv * 1.3, RUSTY, gradient2d(du1 * 1.3, du2 * 1.3)).rgb;
         float halo = saturate((a.a - cut + 0.07) / (soft + 0.07)); alb = mix(alb * mix(float3(1.0), float3(0.8, 0.68, 0.56), halo * 0.6), under, bare); rough = mix(rough, 0.92, bare); metal *= 1.0 - bare;
     }
     float grit = 0.25;
@@ -182,16 +182,16 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
         float foul = smoothstep(0.5, 0.95, mid.z * 0.55 + far.w * 0.45); alb *= mix(float3(1.0), float3(0.62, 0.57, 0.5), foul * 0.7); grit = 0.5;
     }
     if (flat_ && layer == GROUND) {
-        alb *= mix(float3(0.92, 0.94, 0.98), float3(1.12, 1.08, 1.0), far.z); grit = 0.8;
+        alb *= mix(float3(0.92, 0.92, 0.93), float3(1.05, 1.03, 0.99), far.x * 0.7 + mid.x * 0.3); grit = 0.8;
         float2 c = wp / float2(5.3, 4.1), id = floor(c), f = (c - id - 0.5) * float2(5.3, 4.1); float h = hash21(id * 0.913 + 4.1);   // squares cut out for some pipe and filled in again
         if (h > 0.72) { float2 hs = float2(0.7 + 1.5 * fract(h * 31.0), 0.45 + 1.1 * fract(h * 73.0)), o = f - (float2(fract(h * 11.0), fract(h * 17.0)) - 0.5) * (float2(5.0, 3.8) - 2.0 * hs); float d = max(abs(o.x) - hs.x, abs(o.y) - hs.y) + (mid.y - 0.5) * 0.06;
             float in_ = 1.0 - smoothstep(-px, px, d), rim = (1.0 - smoothstep(0.0, 0.025 + px, abs(d))) * saturate(0.03 / px); alb *= mix(1.0, h > 0.88 ? 0.76 : 1.2, in_) * (1.0 - 0.3 * rim); rough = mix(rough, 0.86, in_); }
-        float s = far.x * 0.55 + mid.z * 0.35 + mid.w * 0.1, w = clamp(px * 0.5, 0.01, 0.2), open = saturate((s - 0.77) / w + 0.5);    // where the asphalt has gone, the old setts look out
+        float s = far.x * 0.6 + mid.z * 0.4, w = clamp(px * 0.5, 0.01, 0.2), open = saturate((s - 0.77) / w + 0.5);    // where the asphalt has gone, the old setts look out
         if (open > 0.0) {
             float4 g = texA.sample(sRep, wp * 0.5, SETT, gradient2d(dp1.xz * 0.5, dp2.xz * 0.5)), gn = texN.sample(sRep, wp * 0.5, SETT, gradient2d(dp1.xz * 0.5, dp2.xz * 0.5));
             float lip = saturate(1.0 - (s - 0.77) / 0.035); alb = mix(alb, g.rgb * tint * (1.0 - 0.5 * lip), open); t = mix(t, gn.xy * 2.0 - 1.0, open); rough = mix(rough, gn.z, open);
         }
-        float dust = smoothstep(0.45, 0.9, mid.x * 0.45 + far.w * 0.55); alb = mix(alb, float3(0.36, 0.29, 0.2) * (0.8 + 0.4 * mid.w), dust * 0.4); alb *= 1.0 - 0.35 * a.a * (1.0 - open);
+        float dust = smoothstep(0.45, 0.95, mid.x * 0.5 + far.y * 0.5); alb = mix(alb, float3(0.3, 0.25, 0.18) * (0.8 + 0.4 * mid.w), dust * 0.35); alb *= 1.0 - 0.35 * a.a * (1.0 - open);
     }
     if (layer == SAND) { alb *= mix(float3(0.84, 0.8, 0.78), float3(1.12, 1.12, 1.1), far.x * 0.6 + mid.y * 0.4); grit = 0.7; }
     if (wall) {

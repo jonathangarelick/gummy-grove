@@ -195,8 +195,8 @@ fn layer(l: u8) -> Vec<Px> {
                 let y = v * 9.0 + (wob[i] - 0.5) * 0.06; let b = y.floor(); let x = u * 2.0 + hash(b as i32 % 9, 2, 26); let id = hash(b as i32 % 9, x as i32 % 2, 27);
                 let seam = sstep(0.045, 0.0, 0.5 - (y - b - 0.5).abs()).max(sstep(0.012, 0.0, 0.5 - (x.fract() - 0.5).abs()) * 0.8);
                 let p = pit.at(u, v); let hole = sstep(1.2, 0.7, (p.1 + (fine[i] - 0.5) * 0.12) / (0.07 + 0.7 * (p.2 - 0.84))) * on(p.2 > 0.84);
-                let c = 0.65 + (id - 0.5) * 0.075 + (blot[i] - 0.5) * 0.13 + (ring[i] - 0.5) * 0.12 + (fine[i] - 0.5) * 0.12 - hole * 0.2 - seam * 0.055;
-                Px { rgb: [c, c * 0.985, c * 0.95], h: (id - 0.5) * 0.35 + ring[i] * 0.7 + fine[i] * 0.2 + seam * 0.5 - hole * 0.7, rough: 0.86 - blot[i] * 0.08, a: hole.max(seam * 0.5) }
+                let c = 0.65 + (id - 0.5) * 0.04 + (blot[i] - 0.5) * 0.19 + (ring[i] - 0.5) * 0.06 + (fine[i] - 0.5) * 0.17 - hole * 0.14 - seam * 0.03;
+                Px { rgb: [c, c * 0.985, c * 0.95], h: (id - 0.5) * 0.3 + ring[i] * 0.4 + fine[i] * 0.3 + seam * 0.4 - hole * 0.6, rough: 0.86 - blot[i] * 0.08, a: hole.max(seam * 0.5) }
             })
         }
         L_SLAB => {
@@ -257,7 +257,7 @@ fn layer(l: u8) -> Vec<Px> {
                 let away = (u - id(3)).abs(); let knot = sstep(0.05, 0.0, (away.min(1.0 - away) * 2.4).hypot((y - 0.3 - id(4) * 0.4) * w * 6.0)) * on(id(5) > 0.45);
                 let ring = (((y - 0.5) * (5.0 + id(6) * 5.0) + (mid[i] - 0.5) * 4.0 + knot * 3.0) * TAU).sin() * 0.5 + 0.5; let nail = sstep(0.0042, 0.0025, (butt - 0.017).hypot((y - 0.5).abs() * w - w * 0.27));
                 let k = 0.82 + tone * 0.26 + (long[i] - 0.5) * 0.24 + (hair[i] - 0.5) * 0.28 - ring * 0.07 - knot * 0.3; let old = sstep(0.45, 0.7, mid[i] + (tone - 0.5) * 0.3) * 0.4;
-                let c = mul3(mix3([0.575, 0.43, 0.285], [0.53, 0.49, 0.43], old), k * (1.0 - gap * 0.8) * (1.0 - nail * 0.55));
+                let c = mul3(mix3([0.63, 0.51, 0.375], [0.58, 0.545, 0.49], old), k * (1.0 - gap * 0.8) * (1.0 - nail * 0.55));
                 Px { rgb: c, h: hair[i] * 0.35 + long[i] * 0.25 + (1.0 - gap) * 0.9 + (tone - 0.5) * 0.3 - knot * 0.15 - nail * 0.2, rough: 0.78 + hair[i] * 0.1, a: 0.0 }
             })
         }
@@ -266,7 +266,7 @@ fn layer(l: u8) -> Vec<Px> {
             each(|i, u, v| {
                 let p = peb.at(u, v); let stone = sstep(0.24, 0.1, p.1 + (fine[i] - 0.5) * 0.1) * on(p.2 > 0.94); let dip = sstep(0.62, 0.72, scuff[i]) * 0.5;
                 let k = 0.9 + (dune[i] - 0.5) * 0.2 + (mid[i] - 0.5) * 0.12 + (fine[i] - 0.5) * 0.2 - dip * 0.1 + stone * (p.2 - 0.97) * 3.0;
-                Px { rgb: mul3(mix3([0.72, 0.63, 0.47], [0.74, 0.68, 0.56], dune[i]), k), h: dune[i] * 1.4 + mid[i] * 0.5 + fine[i] * 0.3 - dip * 0.6 + stone * 0.4, rough: 1.0, a: 0.0 }
+                Px { rgb: mul3(mix3([0.76, 0.705, 0.61], [0.79, 0.75, 0.68], dune[i]), k), h: dune[i] * 1.4 + mid[i] * 0.5 + fine[i] * 0.3 - dip * 0.6 + stone * 0.4, rough: 1.0, a: 0.0 }
             })
         }
         L_METAL => {
