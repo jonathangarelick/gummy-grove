@@ -14,6 +14,7 @@ mod house;
 mod mesh;
 mod meta;
 mod nav;
+mod probe;
 mod tex;
 mod town;
 mod ui;
@@ -64,11 +65,7 @@ impl Core {
     fn draw(&mut self, drawable: Option<&MetalDrawableRef>) {
         let (ow, oh) = self.r.size();
         self.game.draw_ui(ow, oh, &self.inp);
-        if self.game.world_dirty {
-            let w = &self.game.world;
-            self.r.set_world(&[&w.static_mesh, &w.arena_mesh], &[&w.static_decals, &w.arena_decals]);
-            self.game.world_dirty = false;
-        }
+        if self.game.world_dirty { self.r.set_world(&self.game.world); self.game.world_dirty = false; }
         self.game.build_scene();
         let g = &self.game;
         let f = gfx::Frame {
@@ -281,6 +278,7 @@ fn headless(args: &[String]) {
     std::env::set_var("GUMMY_SAVE", &save);
     let (w, h) = (num("--w", 1280.0) as u32, num("--h", 720.0) as u32);
     let mut c = boot(w, h, num("--scale", 1.0), has("--sound"));
+    c.r.bake = if has("--shot") { gfx::Bake::Wait } else { gfx::Bake::Skip }; // pictures wait for their light, players do not need it
     let god = !has("--mortal");
     if has("--rich") { // a mid-campaign profile for menu screenshots
         let p = &mut c.game.profile;

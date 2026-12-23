@@ -1,7 +1,8 @@
-//! The Metal renderer: deferred shading, MPS ray-traced shadows + ambient occlusion, ray-marched gummies, post.
+//! The Metal renderer: deferred shading, MPS ray-traced shadows + ambient occlusion, baked bounce light, ray-marched gummies, post.
 use crate::mesh::{Mesh, Vertex};
+use crate::probe::{self, Baked, Baker, Cube, Level, Light, Room};
 use crate::tex::{Atlas, FontAtlas, Materials, LAYERS, TEX};
-use crate::world::{Palette, WATER_Y};
+use crate::world::{lin, Lamp, Palette, World, WATER_Y};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use metal::mps::*;
@@ -13,10 +14,13 @@ use objc::runtime::Object;
 #[derive(Copy, Clone, Pod, Zeroable)]
 struct Globals {
     view_proj: Mat4, inv_view_proj: Mat4, prev_view_proj: Mat4, vm_view_proj: Mat4, inv_vm_view_proj: Mat4, cur_view_proj: Mat4,
-    cam_pos: Vec4, prev_cam: Vec4, sun_dir: Vec4, sun_color: Vec4, sky_top: Vec4, sky_mid: Vec4, sky_bot: Vec4, fog: Vec4, ambient: Vec4, water: Vec4,
-    res: Vec4, misc: Vec4, post: Vec4, post2: Vec4, counts: Vec4,
-    lights: [[Vec4; 2]; 32], spheres: [Vec4; 96],
+    cam_pos: Vec4, prev_cam: Vec4, sun_dir: Vec4, sun_color: Vec4, sky_top: Vec4, sky_mid: Vec4, sky_far: Vec4, sky_bot: Vec4, shade: Vec4, water: Vec4,
+    res: Vec4, misc: Vec4, post: Vec4, post2: Vec4, counts: Vec4, air: Vec4, cool: Vec4, warm: Vec4,
+    open: Cube, rooms: [[Vec4; 2]; probe::ROOMS], lights: [[Vec4; 2]; LIGHTS], spheres: [Vec4; 96],
 }
+/// How many lights the shaders look at, and how many of those are kept for muzzle flashes and blasts. The rest are the nearest street lamps.
+const LIGHTS: usize = 48;
+const FLASHES: usize = 16;
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct Inst { pub model: Mat4, pub tint: Vec4, pub misc: Vec4 }
@@ -91,6 +95,7 @@ fn pass<'a>(colors: &[(&TextureRef, Option<[f64; 4]>)], depth: Option<(&TextureR
     }
     rp
 }
+fn cube(w: u64, h: u64) -> MTLRegion { MTLRegion { origin: MTLOrigin { x: 0, y: 0, z: 0 }, size: MTLSize { width: w, height: h, depth: 1 } } }
 fn halton(mut i: u32, b: u32) -> f32 { let (mut f, mut r) = (1.0, 0.0); while i > 0 { f /= b as f32; r += f * (i % b) as f32; i /= b; } r }
 
 struct Targets {
@@ -116,6 +121,39 @@ impl Targets {
     }
 }
 
+/// What to do about bounced light: bake it while the game goes on, wait for it before drawing (for pictures), or do without.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Bake { Behind, Wait, Skip }
+/// A stretch of the index buffer that draws one part of the level, and the box round it.
+struct Chunk { lo: Vec3, hi: Vec3, first: u32, count: u32 }
+impl Chunk {
+    /// Could any of it be on screen?
+    fn seen(&self, vp: &Mat4) -> bool {
+        let c: [Vec4; 8] = std::array::from_fn(|k| *vp * Vec3::new(if k & 1 == 0 { self.lo.x } else { self.hi.x }, if k & 2 == 0 { self.lo.y } else { self.hi.y }, if k & 4 == 0 { self.lo.z } else { self.hi.z }).extend(1.0));
+        !(c.iter().all(|p| p.w < 0.0) || c.iter().all(|p| p.x < -p.w) || c.iter().all(|p| p.x > p.w) || c.iter().all(|p| p.y < -p.w) || c.iter().all(|p| p.y > p.w))
+    }
+}
+/// Regroup meshes into chunks some 24 m across (the hills further out into bigger ones), each with its own run of vertices. `kind` sorts triangles into passes, in order.
+fn chunks(parts: &[&Mesh], kind: impl Fn(&Vertex) -> usize) -> (Vec<Vertex>, Vec<u32>, [Vec<Chunk>; 2]) {
+    let side = |v: f32| if v < -96.0 { ((v + 480.0) / 96.0) as usize } else if v < 96.0 { ((v + 96.0) / 24.0) as usize + 4 } else { (v / 96.0) as usize + 11 }.min(15);
+    let mut bins: Vec<Vec<(u32, u32)>> = (0..2 * 256).map(|_| Vec::new()).collect(); // part, first index of the triangle
+    for (n, m) in parts.iter().enumerate() { for (t, f) in m.i.chunks_exact(3).enumerate() { let v = &m.v[f[0] as usize]; let (x, z) = (side(v.pos[0]), side(v.pos[2])); bins[kind(v) * 256 + z * 16 + x].push((n as u32, t as u32 * 3)); } }
+    let (mut v, mut i, mut out) = (Vec::with_capacity(parts.iter().map(|m| m.v.len()).sum()), Vec::with_capacity(parts.iter().map(|m| m.i.len()).sum()), [Vec::new(), Vec::new()]);
+    let mut put: Vec<Vec<u32>> = parts.iter().map(|m| vec![u32::MAX; m.v.len()]).collect();
+    for (b, bin) in bins.iter().enumerate().filter(|b| !b.1.is_empty()) {
+        let (first, base) = (i.len() as u32, v.len() as u32); let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for &(n, t) in bin { for k in 0..3 { let m = parts[n as usize]; let o = m.i[(t + k) as usize] as usize; let at = &mut put[n as usize][o]; if *at == u32::MAX || *at < base { *at = v.len() as u32; let q = m.v[o]; let p = Vec3::from(q.pos); lo = lo.min(p); hi = hi.max(p); v.push(q); } i.push(*at); } }
+        out[b / 256].push(Chunk { lo, hi, first, count: i.len() as u32 - first });
+    }
+    (v, i, out)
+}
+
+/// Draw the chunks that are in view, neighbours in one go.
+fn draw(enc: &RenderCommandEncoderRef, ib: &Buffer, list: &[Chunk], vp: &Mat4) {
+    let go = |(first, count): (u32, u32)| if count > 0 { enc.draw_indexed_primitives(MTLPrimitiveType::Triangle, count as u64, MTLIndexType::UInt32, ib, first as u64 * 4); };
+    let mut run = (0, 0); for c in list.iter().filter(|c| c.seen(vp)) { if run.0 + run.1 == c.first { run.1 += c.count; } else { go(run); run = (c.first, c.count); } } go(run);
+}
+
 pub struct Renderer {
     pub device: Device, queue: CommandQueue,
     p_g: RenderPipelineState, p_dm: RenderPipelineState, p_dw: RenderPipelineState, p_light: RenderPipelineState, p_water: RenderPipelineState, p_gum: RenderPipelineState,
@@ -123,8 +161,9 @@ pub struct Renderer {
     c_gen: ComputePipelineState, c_resolve: ComputePipelineState, c_blur: ComputePipelineState,
     ds_write: DepthStencilState, ds_read: DepthStencilState, ds_off: DepthStencilState,
     tex_a: Texture, tex_n: Texture, atlas: Texture, font: Texture, t: Targets,
-    world_vb: Option<Buffer>, world_ib: Option<Buffer>, world_ic: u64,
-    decal_vb: Option<Buffer>, decal_ib: Option<Buffer>, decal_matte: u64, decal_wet: u64,
+    world_vb: Option<Buffer>, world_ib: Option<Buffer>, world: Vec<Chunk>,
+    decal_vb: Option<Buffer>, decal_ib: Option<Buffer>, matte: Vec<Chunk>, wet: Vec<Chunk>,
+    pub bake: Bake, baker: Baker, level: Option<Level>, lit: Option<Palette>, light: Option<Baked>, field: Cube, tone: Vec<Vec3>, lamps: Vec<Lamp>, rooms: Vec<Room>, air: Texture, sheet: Texture, fade: f32, eye: f32, last: f32,
     lib_v: Vec<Vertex>, lib_i: Vec<u32>, lib_ranges: Vec<(u32, u32, i32)>, lib_vb: Option<Buffer>, lib_ib: Option<Buffer>, lib_dirty: bool,
     arena: Buffer, arena_off: usize,
     accel: Option<TriangleAccelerationStructure>, isect: RayIntersector, blurs: Vec<*mut Object>, scaler: *mut Object,
@@ -147,15 +186,14 @@ impl Renderer {
             d.set_texture_type(MTLTextureType::D2Array); d.set_pixel_format(fmt); d.set_width(TEX as u64); d.set_height(TEX as u64); d.set_array_length(LAYERS as u64);
             d.set_mipmap_level_count(10); d.set_usage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
             let t = device.new_texture(&d);
-            let region = MTLRegion { origin: MTLOrigin { x: 0, y: 0, z: 0 }, size: MTLSize { width: TEX as u64, height: TEX as u64, depth: 1 } };
-            for (i, l) in data.iter().enumerate() { t.replace_region_in_slice(region, 0, i as u64, l.as_ptr() as *const _, (TEX * 4) as u64, 0); }
+            for (i, l) in data.iter().enumerate() { t.replace_region_in_slice(cube(TEX as u64, TEX as u64), 0, i as u64, l.as_ptr() as *const _, (TEX * 4) as u64, 0); }
             t
         };
         let single = |fmt: MTLPixelFormat, w: usize, h: usize, bpp: usize, data: &[u8]| {
             let d = TextureDescriptor::new();
             d.set_pixel_format(fmt); d.set_width(w as u64); d.set_height(h as u64); d.set_mipmap_level_count(8); d.set_usage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
             let t = device.new_texture(&d);
-            t.replace_region(MTLRegion { origin: MTLOrigin { x: 0, y: 0, z: 0 }, size: MTLSize { width: w as u64, height: h as u64, depth: 1 } }, 0, data.as_ptr() as *const _, (w * bpp) as u64);
+            t.replace_region(cube(w as u64, h as u64), 0, data.as_ptr() as *const _, (w * bpp) as u64);
             t
         };
         let (tex_a, tex_n) = (array(RGBA8Unorm_sRGB, &mats.albedo), array(RGBA8Unorm, &mats.nr));
@@ -181,9 +219,12 @@ impl Renderer {
             let s: *mut Object = msg_send![s, initWithDevice: &*device];
             (blurs, s)
         };
+        let air = { let d = TextureDescriptor::new(); d.set_texture_type(MTLTextureType::D3); d.set_pixel_format(RGBA16Float); d.set_width(probe::N[0] as u64); d.set_height(probe::N[1] as u64); d.set_depth(probe::DEPTH as u64); d.set_usage(MTLTextureUsage::ShaderRead); d.set_storage_mode(MTLStorageMode::Shared); device.new_texture(&d) };
+        let sheet = tex2d(&device, RG16Float, probe::SHEET[0] as u64, probe::SHEET[1] as u64, MTLTextureUsage::ShaderRead, true);
+        let tone = mats.albedo.iter().map(|l| { let px = || l.chunks_exact(4).step_by(37); px().map(|c| lin((c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32)).sum::<Vec3>() / px().count() as f32 }).collect();
         let (w, h) = (((ow as f32 * scale) as u64 / 2 * 2).max(2), ((oh as f32 * scale) as u64 / 2 * 2).max(2));
         let rt_scale = 2;
-        Renderer {
+        let r = Renderer {
             p_g: p("g_vs", "g_fs", &g, true),
             p_dm: p("d_vs", "d_fs", &[(RGBA8Unorm_sRGB, Blend::DecalAlbedo), (RGBA16Float, Blend::RoughUp), (RGBA16Float, Blend::Masked)], true),
             p_dw: p("d_vs", "d_fs", &[(RGBA8Unorm_sRGB, Blend::DecalAlbedo), (RGBA16Float, Blend::Wet), (RGBA16Float, Blend::Masked)], true),
@@ -199,12 +240,19 @@ impl Renderer {
             c_gen: kernel("rt_gen"), c_resolve: kernel("rt_resolve"), c_blur: kernel("rt_blur"),
             ds_write: depth_state(&device, MTLCompareFunction::GreaterEqual, true), ds_read: depth_state(&device, MTLCompareFunction::GreaterEqual, false), ds_off: depth_state(&device, MTLCompareFunction::Always, false),
             tex_a, tex_n, atlas: atlas_t, font: font_t, t: Targets::new(&device, w, h, ow as u64, oh as u64, rt_scale),
-            world_vb: None, world_ib: None, world_ic: 0, decal_vb: None, decal_ib: None, decal_matte: 0, decal_wet: 0,
+            world_vb: None, world_ib: None, world: Vec::new(), decal_vb: None, decal_ib: None, matte: Vec::new(), wet: Vec::new(),
+            bake: Bake::Behind, baker: Baker::new(), level: None, lit: None, light: None, field: [Vec4::ZERO; 6], tone, lamps: Vec::new(), rooms: Vec::new(), air, sheet, fade: 0.0, eye: 1.0, last: 0.0,
             lib_v: Vec::new(), lib_i: Vec::new(), lib_ranges: Vec::new(), lib_vb: None, lib_ib: None, lib_dirty: false,
             arena: device.new_buffer(12 << 20, MTLResourceOptions::StorageModeShared), arena_off: 0,
             accel: None, isect, blurs, scaler, frame: 0, prev_vp: Mat4::IDENTITY, prev_cam: Vec3::ZERO, history: false, rt_scale, scale, gpu_ms: 0.0,
             queue, device,
-        }
+        };
+        // until the first bake is in, every place is taken to see most of the sky
+        r.put_air(&vec![[0, 0, 0, probe::half(0.6)]; probe::N[0] * probe::N[1] * probe::DEPTH]); r
+    }
+    fn put_air(&self, px: &[[u16; 4]]) {
+        let [w, h, _] = probe::N.map(|n| n as u64);
+        self.air.replace_region_in_slice(MTLRegion { origin: MTLOrigin { x: 0, y: 0, z: 0 }, size: MTLSize { width: w, height: h, depth: probe::DEPTH as u64 } }, 0, 0, px.as_ptr() as *const _, w * 8, w * h * 8);
     }
     pub fn size(&self) -> (u32, u32) { (self.t.ow as u32, self.t.oh as u32) }
     pub fn internal_size(&self) -> (u32, u32) { (self.t.w as u32, self.t.h as u32) }
@@ -226,26 +274,39 @@ impl Renderer {
         if bytes.is_empty() { return self.device.new_buffer(16, MTLResourceOptions::StorageModeShared); }
         self.device.new_buffer_with_data(bytes.as_ptr() as *const _, bytes.len() as u64, MTLResourceOptions::StorageModeShared)
     }
-    /// Upload the level: everything solid goes to the GPU and into the MPS acceleration structure that shadow and AO rays hit.
-    pub fn set_world(&mut self, parts: &[&Mesh], decals: &[&Mesh]) {
-        let (mut v, mut i) = (Vec::new(), Vec::new());
-        for m in parts { let base = v.len() as u32; v.extend_from_slice(&m.v); i.extend(m.i.iter().map(|x| x + base)); }
+    /// Upload the level: everything solid goes to the GPU and into the MPS acceleration structure that shadow and AO rays hit, then to the light baker.
+    pub fn set_world(&mut self, w: &World) {
+        let (v, i, [world, _]) = chunks(&[&w.static_mesh, &w.arena_mesh], |_| 0);
         let (vb, ib) = (self.buf(&v), self.buf(&i));
         let accel = TriangleAccelerationStructure::from_device(&self.device).expect("MPS acceleration structure unavailable");
         accel.set_vertex_buffer(Some(&vb)); accel.set_vertex_stride(std::mem::size_of::<Vertex>() as u64);
         accel.set_index_buffer(Some(&ib)); accel.set_index_type(MPSDataType::UInt32); accel.set_triangle_count((i.len() / 3) as u64);
         accel.rebuild();
-        self.world_ic = i.len() as u64; self.world_vb = Some(vb); self.world_ib = Some(ib); self.accel = Some(accel);
+        self.world = world; self.world_vb = Some(vb); self.world_ib = Some(ib); self.accel = Some(accel);
         // decals: matte paint first, then anything wet or glossy
-        let (mut dv, mut matte, mut wet) = (Vec::new(), Vec::new(), Vec::new());
-        for m in decals {
-            let base = dv.len() as u32; dv.extend_from_slice(&m.v);
-            for tri in m.i.chunks_exact(3) { let dst = if m.v[tri[0] as usize].mat[1] < 77 { &mut wet } else { &mut matte }; dst.extend(tri.iter().map(|x| x + base)); }
-        }
-        self.decal_matte = matte.len() as u64; self.decal_wet = wet.len() as u64;
-        matte.extend_from_slice(&wet);
-        self.decal_vb = Some(self.buf(&dv)); self.decal_ib = Some(self.buf(&matte));
+        let (dv, di, [matte, wet]) = chunks(&[&w.static_decals, &w.arena_decals], |v| (v.mat[1] < 77) as usize);
+        self.decal_vb = Some(self.buf(&dv)); self.decal_ib = Some(self.buf(&di)); self.matte = matte; self.wet = wet;
+        self.lamps = w.lamps.iter().take(probe::LAMPS).copied().collect(); self.rooms = probe::rooms(&w.town);
+        self.level = Some(Level { v, i, tone: self.tone.clone(), solids: w.solids.clone(), rooms: self.rooms.clone() });
         self.history = false;
+    }
+    /// Keep the bounced light up to date: order a bake when the level or the time of day has changed, take it in when it is done, and let the eye get used to the place.
+    fn relight(&mut self, f: &Frame) {
+        let dt = (f.time - self.last).clamp(0.0, 0.1); self.last = f.time; let wait = self.bake == Bake::Wait;
+        let dawn = self.lit != Some(f.pal); if dawn { self.lit = Some(f.pal); self.field = probe::field(&f.pal); }
+        if self.bake == Bake::Skip { return; }
+        if dawn || self.level.is_some() {
+            let lamps = self.lamps.iter().map(|l| l.light(f.pal.night).unwrap_or([l.pos.extend(1.0), Vec4::ZERO])).collect();
+            self.baker.order(self.level.take(), Light { pal: f.pal, lamps });
+        }
+        if let Some(mut b) = self.baker.poll(wait) {
+            self.put_air(&b.px); self.sheet.replace_region(cube(probe::SHEET[0] as u64, probe::SHEET[1] as u64), 0, b.sheet.as_ptr() as *const _, probe::SHEET[0] as u64 * 4);
+            (b.px, b.sheet) = (Vec::new(), Vec::new()); self.light = Some(b);
+        }
+        let Some(b) = self.light.as_ref().filter(|b| b.pal == f.pal) else { self.fade = 0.0; return };
+        self.fade = if wait { 1.0 } else { (self.fade + dt / 0.8).min(1.0) };
+        let want = if f.cam_pos.y < WATER_Y { 1.0 } else { (probe::bright(&self.field) * 0.5 / b.glare(f.cam_pos).max(1e-4)).powf(0.4).clamp(0.9, 1.6) };
+        self.eye += (want - self.eye) * if wait || f.cut { 1.0 } else { 1.0 - (-dt * 1.6).exp() };
     }
     fn push<T: Pod>(&mut self, data: &[T]) -> u64 {
         let bytes: &[u8] = bytemuck::cast_slice(data);
@@ -263,7 +324,7 @@ impl Renderer {
     fn render_inner(&mut self, f: &Frame, drawable: Option<&MetalDrawableRef>) {
         let t0 = std::time::Instant::now();
         if self.lib_dirty { self.lib_vb = Some(self.buf(&self.lib_v)); self.lib_ib = Some(self.buf(&self.lib_i)); self.lib_dirty = false; }
-        self.arena_off = 0;
+        self.arena_off = 0; self.relight(f);
         if f.cut { self.history = false; }
         let (w, h) = (self.t.w, self.t.h);
         let aspect = w as f32 / h as f32;
@@ -279,16 +340,20 @@ impl Renderer {
         g.view_proj = vp; g.inv_view_proj = vp.inverse(); g.prev_view_proj = self.prev_vp; g.vm_view_proj = vm_vp; g.inv_vm_view_proj = vm_vp.inverse(); g.cur_view_proj = vp_nj;
         g.cam_pos = f.cam_pos.extend(f.time); g.prev_cam = self.prev_cam.extend(0.08);
         g.sun_dir = p.sun_dir.extend(p.sun_i); g.sun_color = p.sun_color.extend(p.night);
-        g.sky_top = p.top.extend(p.clouds); g.sky_mid = p.mid.extend(0.0); g.sky_bot = p.bot.extend(0.0);
-        g.fog = p.fog.extend(p.fog_density); g.ambient = p.ambient.extend(WATER_Y);
+        g.sky_top = p.top.extend(p.clouds); g.sky_mid = p.mid.extend(p.glow); g.sky_far = p.far.extend(p.sun_size); g.sky_bot = p.bot.extend(WATER_Y); g.shade = p.shade.extend(p.haze);
         g.water = if under { p.uw.extend(1.0) } else { p.water.extend(0.0) };
         g.res = Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32);
-        g.misc = Vec4::new(self.frame as f32, self.rt_scale as f32, p.exposure, p.bloom);
-        g.post = Vec4::new(f.post.saturation, f.post.rush, f.post.hurt, f.post.ca);
+        g.misc = Vec4::new(self.frame as f32, self.rt_scale as f32, p.exposure * self.eye, p.bloom);
+        g.post = Vec4::new(f.post.saturation * p.sat, f.post.rush, f.post.hurt, f.post.ca);
         g.post2 = Vec4::new(f.post.vignette, if self.history { 1.0 } else { 0.0 }, 0.1, f.vm_sun);
-        let (nl, ns) = (f.lights.len().min(32), f.spheres.len().min(48));
-        g.counts = Vec4::new(nl as f32, ns as f32, 0.0, 0.0);
-        g.lights[..nl].copy_from_slice(&f.lights[..nl]);
+        g.cool = p.cool.extend(0.0); g.warm = p.warm.extend(0.0); g.open = self.field;
+        for (g, r) in g.rooms.iter_mut().zip(&self.rooms) { *g = r.pack(); }
+        // flashes first, then the nearest lamps; further out than the first one left over, the probes stand in for all of them
+        let (nl, ns) = (f.lights.len().min(FLASHES), f.spheres.len().min(48)); g.lights[..nl].copy_from_slice(&f.lights[..nl]);
+        let mut lamps: Vec<(f32, [Vec4; 2])> = self.lamps.iter().enumerate().filter_map(|(n, l)| l.light(p.night).map(|q| (q[0].truncate().distance(f.cam_pos) - q[0].w, [q[0], q[1].truncate().extend(n as f32)]))).collect();
+        lamps.sort_by(|a, b| a.0.total_cmp(&b.0)); let edge = lamps.get(LIGHTS - FLASHES).map_or(1e4, |l| l.0); lamps.truncate(LIGHTS - FLASHES);
+        for (g, l) in g.lights[nl..].iter_mut().zip(&lamps) { *g = l.1; }
+        g.counts = Vec4::new((nl + lamps.len()) as f32, ns as f32, nl as f32, self.rooms.len() as f32); g.air = Vec4::new(self.fade, edge, 0.0, 0.0);
         for i in 0..ns { g.spheres[2 * i] = f.spheres[i][0]; g.spheres[2 * i + 1] = f.spheres[i][1]; }
         let g_off = self.push(&[g]);
 
@@ -318,7 +383,7 @@ impl Renderer {
             enc.set_render_pipeline_state(&self.p_g); enc.set_depth_stencil_state(&self.ds_write); enc.set_cull_mode(MTLCullMode::None);
             enc.set_vertex_buffer(1, Some(&self.arena), i_off); enc.set_vertex_buffer(2, Some(&self.arena), g_off); enc.set_fragment_buffer(2, Some(&self.arena), g_off);
             enc.set_fragment_texture(0, Some(&self.tex_a)); enc.set_fragment_texture(1, Some(&self.tex_n));
-            if let (Some(vb), Some(ib)) = (&self.world_vb, &self.world_ib) { enc.set_vertex_buffer(0, Some(vb), 0); enc.draw_indexed_primitives(tri, self.world_ic, MTLIndexType::UInt32, ib, 0); }
+            if let (Some(vb), Some(ib)) = (&self.world_vb, &self.world_ib) { enc.set_vertex_buffer(0, Some(vb), 0); draw(enc, ib, &self.world, &vp); }
             if let (Some(vb), Some(ib)) = (&self.lib_vb, &self.lib_ib) {
                 enc.set_vertex_buffer(0, Some(vb), 0);
                 for &(mesh, first, count) in &runs { let (fi, ic, bv) = self.lib_ranges[mesh as usize]; enc.draw_indexed_primitives_instanced_base_instance(tri, ic as u64, MTLIndexType::UInt32, ib, fi as u64 * 4, count as u64, bv as i64, first as u64); }
@@ -327,8 +392,8 @@ impl Renderer {
             enc.set_fragment_texture(0, Some(&self.atlas));
             if let (Some(vb), Some(ib)) = (&self.decal_vb, &self.decal_ib) {
                 enc.set_vertex_buffer(0, Some(vb), 0);
-                if self.decal_matte > 0 { enc.set_render_pipeline_state(&self.p_dm); enc.draw_indexed_primitives(tri, self.decal_matte, MTLIndexType::UInt32, ib, 0); }
-                if self.decal_wet > 0 { enc.set_render_pipeline_state(&self.p_dw); enc.draw_indexed_primitives(tri, self.decal_wet, MTLIndexType::UInt32, ib, self.decal_matte * 4); }
+                enc.set_render_pipeline_state(&self.p_dm); draw(enc, ib, &self.matte, &vp);
+                enc.set_render_pipeline_state(&self.p_dw); draw(enc, ib, &self.wet, &vp);
             }
             if !f.decals.i.is_empty() { enc.set_render_pipeline_state(&self.p_dw); enc.set_vertex_buffer(0, Some(&self.arena), dd_v); enc.draw_indexed_primitives(tri, f.decals.i.len() as u64, MTLIndexType::UInt32, &self.arena, dd_i); }
             enc.end_encoding();
@@ -345,7 +410,7 @@ impl Renderer {
             let enc = cb.new_compute_command_encoder();
             enc.set_compute_pipeline_state(&self.c_resolve); enc.set_buffer(0, Some(&self.arena), g_off); enc.set_buffer(1, Some(&t.hits), 0);
             enc.set_texture(0, Some(&t.depth)); enc.set_texture(1, Some(acc_hist)); enc.set_texture(2, Some(acc_out)); enc.dispatch_thread_groups(groups, per);
-            enc.set_compute_pipeline_state(&self.c_blur);
+            enc.set_compute_pipeline_state(&self.c_blur); enc.set_buffer(1, Some(&self.arena), g_off); enc.set_texture(2, Some(&t.g_n));
             for (step, src, dst) in [(1.0f32, acc_out, &t.rt_tmp), (2.0, &t.rt_tmp, &t.rt_filt)] {
                 let pr = [step, 0.0, 0.0, 0.0];
                 enc.set_bytes(0, 16, pr.as_ptr() as *const _); enc.set_texture(0, Some(src)); enc.set_texture(1, Some(dst)); enc.dispatch_thread_groups(groups, per);
@@ -358,7 +423,7 @@ impl Renderer {
         {
             let enc = cb.new_render_command_encoder(pass(&[(&t.hdr, Some([0.0; 4])), (&t.lin, Some([4000.0, 0.0, 0.0, 0.0]))], None));
             enc.set_render_pipeline_state(&self.p_light); enc.set_fragment_buffer(0, Some(&self.arena), g_off);
-            enc.set_fragment_textures(0, &[Some(&t.g_a), Some(&t.g_n), Some(&t.g_e), Some(&t.depth), Some(&t.rt_filt)]);
+            enc.set_fragment_textures(0, &[Some(&t.g_a), Some(&t.g_n), Some(&t.g_e), Some(&t.depth), Some(&t.rt_filt), Some(&self.air), Some(&self.sheet)]);
             enc.draw_primitives(tri, 0, 3); enc.end_encoding();
         }
         // ── 4. water, then a copy of the scene for the gummies to refract ──
@@ -375,7 +440,7 @@ impl Renderer {
             let enc = cb.new_render_command_encoder(pass(&[(&t.hdr, None), (&t.lin, None)], Some((&t.depth, None, true))));
             enc.set_render_pipeline_state(&self.p_gum); enc.set_depth_stencil_state(&self.ds_write);
             enc.set_front_facing_winding(MTLWinding::CounterClockwise); enc.set_cull_mode(MTLCullMode::Front);
-            enc.set_vertex_buffer(0, Some(&self.arena), g_off); enc.set_fragment_buffer(0, Some(&self.arena), g_off); enc.set_fragment_texture(0, Some(&t.scene));
+            enc.set_vertex_buffer(0, Some(&self.arena), g_off); enc.set_fragment_buffer(0, Some(&self.arena), g_off); enc.set_fragment_textures(0, &[Some(&t.scene), Some(&self.air), Some(&self.sheet)]);
             for &off in &gum_offs { enc.set_vertex_buffer(1, Some(&self.arena), off); enc.set_fragment_buffer(1, Some(&self.arena), off); enc.draw_primitives(tri, 0, 36); }
             enc.end_encoding();
         }

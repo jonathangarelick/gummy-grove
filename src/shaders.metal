@@ -17,17 +17,22 @@ struct Globals {
     float4 sunDir;           // xyz, intensity
     float4 sunColor;         // rgb, night amount
     float4 skyTop;           // rgb, cloud cover
-    float4 skyMid;
-    float4 skyBot;
-    float4 fog;              // rgb, density
-    float4 ambient;          // rgb, water height
+    float4 skyMid;           // horizon toward the sun, glow round the sun
+    float4 skyFar;           // horizon away from it, size of the sun
+    float4 skyBot;           // rgb, water height
+    float4 shade;            // dark side of the clouds, haze
     float4 water;            // rgb, underwater flag
     float4 res;              // w, h, 1/w, 1/h
     float4 misc;             // frame, rt scale, exposure, bloom
     float4 post;             // saturation, rush, hurt, chromatic aberration
     float4 post2;            // vignette, history valid, taa blend, low health
-    float4 counts;           // lights, spheres
-    Light lights[32];
+    float4 counts;           // lights, spheres, which light is the first lamp, rooms
+    float4 air;              // how much of the baked light is in, how far from the eye the lamps in the list will do
+    float4 cool;             // tint for shadows
+    float4 warm;             // tint for highlights
+    float4 open[6];          // light from six sides in an open field
+    float4 rooms[30];        // pairs: (corner xz, floor, height), (two rows that turn metres into 0..1 between the walls)
+    Light lights[48];        // color.w: which map a lamp has
     float4 spheres[96];      // pairs: (centre, radius), (tint rgb)
 };
 struct Ray { packed_float3 origin; float minDistance; packed_float3 direction; float maxDistance; };
@@ -55,38 +60,61 @@ static float3 worldPos(float2 uv, float d, constant Globals& G) {
     return p.xyz / p.w;
 }
 static float2 prevUv(float2 uv, float3 wp, constant Globals& G) { float4 a = G.prevViewProj * float4(wp, 1.0), b = G.curViewProj * float4(wp, 1.0); return uv + uvOf(a.xy / a.w) - uvOf(b.xy / b.w); }
-static float3 rayDir(float2 uv, constant Globals& G) { float4 p = G.invViewProj * float4(ndcOf(uv), 0.5, 1.0); return normalize(p.xyz / p.w - G.camPos.xyz); }
+static float3 rayRaw(float2 uv, constant Globals& G) { float4 p = G.invViewProj * float4(ndcOf(uv), 0.5, 1.0); return p.xyz / p.w - G.camPos.xyz; }
+static float3 rayDir(float2 uv, constant Globals& G) { return normalize(rayRaw(uv, G)); }
+// How far a neighbour at offset o counts as part of the same flat surface, seen from `dist` away.
+static float coplanar(float3 o, float3 n, float dist) { float h = dot(o, n); return exp(-h * h / (0.05 * dot(o, o) + 2e-6 * dist * dist)); }
 
-// Sky: gradient, sun glow and disc, a moving cloud deck, stars after dark.
-static float3 sky(float3 d, constant Globals& G, bool sunDisc) {
-    float h = d.y;
-    float3 c = h > 0.0 ? mix(G.skyMid.rgb, G.skyTop.rgb, pow(saturate(h), 0.45)) : mix(G.skyMid.rgb, G.skyBot.rgb, saturate(-h * 4.0));
+// Colour of the sky at the horizon: warm toward the sun, cool away from it.
+static float3 horizon(float3 d, constant Globals& G) {
+    float2 a = d.xz / max(length(d.xz), 1e-4), b = G.sunDir.xz / max(length(G.sunDir.xz), 1e-4);
+    return mix(G.skyFar.rgb, G.skyMid.rgb, pow(saturate(0.5 + 0.5 * dot(a, b)), 1.5));
+}
+// The sky without its clouds.
+static float3 clearSky(float3 d, constant Globals& G) {
+    float3 mid = horizon(d, G); if (d.y < 0.0) return mix(mid, G.skyBot.rgb, saturate(-d.y * 4.0));
     float sd = saturate(dot(d, G.sunDir.xyz));
-    float3 sun = G.sunColor.rgb * G.sunDir.w;
-    c += sun * (pow(sd, 8.0) * 0.035 + pow(sd, 64.0) * 0.12);
-    float night = G.sunColor.w;
-    if (night > 0.6 && h > 0.0) { float2 sp = d.xz / (h + 0.4) * 180.0; float st = hash21(floor(sp)); c += smoothstep(0.992, 1.0, st) * (night - 0.6) * 2.5 * float3(0.9, 0.95, 1.0) * saturate(h * 4.0); }
-    float cl = 0.0;
-    if (h > 0.01) {
-        float2 uv = d.xz / (h + 0.12) * 0.55 + G.camPos.w * float2(0.006, 0.002);
-        float n = fbm(uv * 1.4), cover = G.skyTop.w;
-        cl = smoothstep(1.0 - cover, 1.0 - cover + 0.32, n + 0.12) * saturate(h * 7.0);
-        float lit = saturate(0.55 + (n - fbm(uv * 1.4 + G.sunDir.xz * 0.12)) * 3.0);
-        float3 cc = mix(G.ambient.rgb * 0.75 + G.skyMid.rgb * 0.25, G.ambient.rgb * 0.9 + sun * 0.22, lit);
-        c = mix(c, cc, cl * 0.92);
+    return mix(mid, G.skyTop.rgb, sqrt(d.y)) + G.sunColor.rgb * G.sunDir.w * G.skyMid.w * (pow(sd, 6.0) * 0.12 + pow(sd, 48.0) * 0.5);
+}
+// The same with the clouds smeared evenly over it, for blurred reflections. Mirrors `sky` in probe.rs.
+static float3 softSky(float3 d, constant Globals& G) { return mix(clearSky(d, G), G.shade.rgb + G.sunColor.rgb * G.sunDir.w * 0.09, G.skyTop.w * 0.8 * saturate(d.y * 7.0)); }
+// The whole thing: clouds with form and lit edges drifting by, sun or moon, stars after dark.
+static float3 sky(float3 d, constant Globals& G, bool disc) {
+    float3 c = clearSky(d, G); if (d.y <= 0.0) return c;
+    float3 sun = G.sunColor.rgb * G.sunDir.w; float sd = saturate(dot(d, G.sunDir.xyz)), night = G.sunColor.w, moon = saturate(night * 4.0 - 3.0);
+    if (moon > 0.0) {   // stars: each sits somewhere in its own little square and has its own size and tint
+        float2 sp = d.xz / (d.y + 0.5) * 95.0, id = floor(sp); float h = hash21(id + 3.1), big = smoothstep(0.90, 1.0, h);
+        float2 off = float2(hash21(id + 17.7), hash21(id + 41.3)) * 0.6 + 0.2; float r = length(sp - id - off);
+        c += moon * step(0.90, h) * (0.15 + big * big * 2.2) * smoothstep(0.10 + 0.13 * big, 0.0, r) * mix(float3(1.0, 0.82, 0.62), float3(0.7, 0.85, 1.0), hash21(id + 9.2)) * saturate(d.y * 5.0) * 0.5;
     }
-    if (sunDisc) c += sun * 40.0 * smoothstep(0.99955, 0.9998, sd) * (1.0 - cl);
+    float2 uv = d.xz / (d.y + 0.14) * 0.75 + G.camPos.w * float2(0.004, 0.0015);
+    float2 warp = float2(vnoise(uv * 1.1 + 7.3), vnoise(uv * 1.1 + 31.9)) - 0.5;
+    float n = fbm(uv * 1.5 + warp * 0.9), cut = 0.78 - G.skyTop.w * 0.5, thick = saturate((n - cut) * 3.2);
+    float cl = smoothstep(0.0, 0.32, thick) * smoothstep(0.02, 0.16, d.y);
+    if (cl > 0.0) {
+        float toSun = fbm((uv + G.sunDir.xz * 0.10) * 1.5 + warp * 0.9);                           // thinner toward the sun: this is the lit side
+        float lit = saturate(0.45 + (n - toSun) * 4.5) * exp(-thick * 0.9), rim = pow(sd, 10.0) * exp(-thick * 4.0);
+        float3 cc = G.shade.rgb * (1.12 - 0.42 * thick) + sun * (0.03 + 0.24 * lit + G.skyMid.w * 1.6 * rim);
+        c = mix(c, mix(horizon(d, G), cc, smoothstep(0.03, 0.3, d.y)), cl * 0.94);
+    }
+    if (disc) {
+        c += sun * (1.0 - moon) * (24.0 * smoothstep(0.99955, 0.99985, sd) + 0.6 * pow(sd, 900.0)) * (1.0 - cl);
+        if (moon > 0.0 && sd > 0.9985) {   // the moon, with its seas
+            float3 t = normalize(cross(float3(0, 1, 0), G.sunDir.xyz)), b = cross(G.sunDir.xyz, t); float2 q = float2(dot(d, t), dot(d, b)) / 0.045;
+            float r = length(q), seas = fbm(q * 2.2 + 4.0) * 0.7 + fbm(q * 6.0) * 0.3;
+            c = mix(c, float3(1.0, 0.97, 0.88) * (0.75 + 0.55 * smoothstep(0.62, 0.38, seas)) * (1.0 - 0.25 * r * r), moon * smoothstep(1.0, 0.95, r) * (1.0 - cl * 0.85));
+        }
+    }
     return c;
 }
-// Height fog with the sun scattering through it; much denser under water.
+// Air between the eye and what it looks at: far things take on the colour of the sky behind them, blue first, and toward the sun it glows. Much denser under water.
 static float3 applyFog(float3 col, float3 ro, float3 rd, float dist, constant Globals& G) {
-    if (G.water.w > 0.5) { float f = 1.0 - exp(-dist * 0.16); return mix(col, G.water.rgb * (G.ambient.rgb * 2.0 + 0.1), f); }
-    float b = 0.045, ry = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
-    float amt = G.fog.w * exp(-max(ro.y, 0.0) * b) * (1.0 - exp(-dist * ry * b)) / (ry * b);
-    float f = 1.0 - exp(-max(amt, 0.0));
-    float sd = saturate(dot(rd, G.sunDir.xyz));
-    float3 fc = G.fog.rgb * (G.ambient.rgb * 1.3 + G.sunColor.rgb * G.sunDir.w * (0.06 + pow(sd, 6.0) * 0.35));
-    return mix(col, fc, f);
+    if (G.water.w > 0.5) { float f = 1.0 - exp(-dist * 0.16); return mix(col, G.water.rgb * (G.shade.rgb * 2.0 + 0.1), f); }
+    float b = 0.018, ry = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
+    float amt = G.shade.w * exp(-max(ro.y, 0.0) * b) * (1.0 - exp(-dist * ry * b)) / (ry * b), sd = saturate(dot(rd, G.sunDir.xyz));
+    float3 through = exp(-max(amt, 0.0) * float3(0.85, 1.0, 1.2));
+    float3 air = horizon(rd, G) * 0.92 + G.sunColor.rgb * G.sunDir.w * G.skyMid.w * (0.03 + 0.25 * pow(sd, 8.0));
+    return col * through + air * (1.0 - through);
 }
 static float D_GGX(float NoH, float a) { float a2 = a * a, d = NoH * NoH * (a2 - 1.0) + 1.0; return a2 / (M_PI_F * d * d + 1e-7); }
 static float V_Smith(float NoV, float NoL, float a) { float a2 = a * a; return 0.5 / (NoL * sqrt(NoV * NoV * (1.0 - a2) + a2) + NoV * sqrt(NoL * NoL * (1.0 - a2) + a2) + 1e-5); }
@@ -103,6 +131,57 @@ static float sphShadow(float3 ro, float3 rd, float4 s, float k) {
     return t < 0.0 ? 1.0 : smoothstep(0.0, 1.0, 2.5 * k * d / t);
 }
 static float sphOcc(float3 p, float3 n, float4 s) { float3 di = s.xyz - p; float l = length(di); float nl = dot(n, di / l), h = l / s.w; return 1.0 - saturate(nl) / (h * h) * 0.75; }
+
+// ───────────────────────── bounced light (baked in probe.rs) ─────────────────────────
+constexpr sampler sAir(filter::linear, address::clamp_to_edge);
+constant float3 AIR_N = float3(94.0, 18.0, 94.0);
+constant float3 AIR_ROOM = float3(6.0, 3.0, 6.0);
+constant float AIR_BLOCK = 100.0;
+static float lean(float z) { return z > 0.0 ? max(12.0 * (1.0 - z / 63.0), 0.0) : 12.0 - 0.27 * z; }
+static float4 facing(constant float4* c, float3 n) { float3 w = n * n; return c[n.x < 0.0 ? 1 : 0] * w.x + c[n.y < 0.0 ? 3 : 2] * w.y + c[n.z < 0.0 ? 5 : 4] * w.z; }
+// Light on a surface facing n, from the three sides it looks at. `q` is a place inside one block of the texture, `first` the block to begin with.
+static float4 airAt(texture3d<float> air, float3 q, float3 n, float first) {
+    float3 w = n * n; float2 uv = q.xy / AIR_N.xy; float d = 1.0 / (12.0 * AIR_BLOCK);
+    return air.sample(sAir, float3(uv, (q.z + AIR_BLOCK * (first + (n.x < 0.0 ? 1.0 : 0.0))) * d)) * w.x + air.sample(sAir, float3(uv, (q.z + AIR_BLOCK * (first + (n.y < 0.0 ? 3.0 : 2.0))) * d)) * w.y
+         + air.sample(sAir, float3(uv, (q.z + AIR_BLOCK * (first + (n.z < 0.0 ? 5.0 : 4.0))) * d)) * w.z;
+}
+// Where to look for the light at a point: a place in the big grid, one in a room's own grid, how much the room counts, and how far out in the open country it is.
+struct Spot { float3 big; float3 small; float in; float out; };
+static Spot spotOf(float3 p, float3 n, constant Globals& G) {
+    Spot o; o.in = 0.0; o.small = float3(0.0); float3 r = p + n * 0.3; int rooms = int(G.counts.w);
+    for (int i = 0; i < rooms; i++) {
+        float4 a = G.rooms[2 * i], b = G.rooms[2 * i + 1]; float2 d = r.xz - a.xy; float3 s = float3(dot(d, b.xy), (r.y - a.z) / a.w, dot(d, b.zw));
+        if (s.y < 0.0 || s.y > 1.0) continue;
+        float2 m = min(s.xz, 1.0 - s.xz) / float2(length(b.xy), length(b.zw)); float w = saturate((min(m.x, m.y) - 0.04) / 0.14);
+        if (w > o.in) { o.in = w; o.small = saturate((s - 0.1) / 0.8) * (AIR_ROOM - 1.0) + 0.5 + float3(float(i) * AIR_ROOM.x, 0.0, AIR_N.z); }
+    }
+    float3 g = p + n * 0.9; o.big = (g - float3(-93.0, lean(g.z) - 8.0, -93.0)) / float3(2.0, 1.5, 2.0); o.big = clamp(o.big, float3(0.0), AIR_N - 1.0) + 0.5;
+    o.out = saturate((max(abs(p.x), abs(p.z)) - 88.0) * 0.2); return o;
+}
+// Baked light on something at that place that faces n; the fourth number is how much of the sky it sees. Until the first bake is in, that is all there is to go by.
+static float4 airOn(texture3d<float> air, Spot s, float3 n, constant Globals& G) {
+    float4 c = float4(0.0), field = facing(G.open, n);
+    if (s.in < 1.0) c = airAt(air, s.big, n, 0.0) * (1.0 - s.in);
+    if (s.in > 0.0) c += airAt(air, s.small, n, 0.0) * s.in;
+    c = mix(c, field, s.out); return float4(mix(field.rgb * (0.2 + 0.8 * saturate(c.a / max(field.a, 0.25))), c.rgb, G.air.x), c.a);
+}
+// The part of the light that comes straight from the lamps, for places too far off to count lamps one by one.
+static float3 lampAir(texture3d<float> air, Spot s, float3 n) { return s.in > 0.5 ? airAt(air, s.small, n, 6.0).rgb : airAt(air, s.big, n, 6.0).rgb * (1.0 - s.out); }
+// How much of a lamp gets as far as l in direction d: its map holds the mean distance the light travels, and the mean of its square.
+static float lampSees(texture2d<float> sheet, float map, float3 d, float l) {
+    d /= abs(d.x) + abs(d.y) + abs(d.z); float2 q = d.y >= 0.0 ? d.xz : (1.0 - abs(d.zx)) * float2(d.x >= 0.0 ? 1.0 : -1.0, d.z >= 0.0 ? 1.0 : -1.0);
+    float row = floor(map / 16.0); float2 m = sheet.sample(sAir, (float2(map - row * 16.0, row) * 48.0 + 1.0 + (q * 0.5 + 0.5) * 46.0) / float2(768.0, 960.0)).rg;
+    float over = l - 0.12 - m.x; if (over <= 0.0) return 1.0;
+    float v = max(m.y - m.x * m.x, 0.015); return saturate((v / (v + over * over) - 0.2) / 0.8);
+}
+// How bright light i of the list is at a point: flashes fall off gently, lamps like real ones, and only as far as their map lets them. `near` fades the lamps out where the probes take over.
+static float3 lightAt(int i, float3 p, float near, thread float3& L, texture2d<float> sheet, constant Globals& G) {
+    float3 v = G.lights[i].pos.xyz - p; float l2 = dot(v, v), r2 = G.lights[i].pos.w * G.lights[i].pos.w; L = float3(0, 1, 0); if (l2 > r2) return float3(0.0);
+    float l = sqrt(l2); L = v / max(l, 1e-3); float3 c = G.lights[i].color.rgb;
+    if (float(i) < G.counts.z) { float w = 1.0 - l2 / r2; return c * (w * w / (1.0 + l2 * 0.03)); }
+    float w = 1.0 - l2 * l2 / (r2 * r2); return near > 0.0 ? c * (w * w / (l2 + 1.0) * near * lampSees(sheet, G.lights[i].color.w, -L, l)) : float3(0.0);
+}
+static float lampsNear(float dist, constant Globals& G) { return G.air.x * (1.0 - smoothstep(G.air.y * 0.7, G.air.y, dist)); }
 
 // ───────────────────────── fullscreen triangle ─────────────────────────
 struct FsIn { float4 pos [[position]]; float2 uv; };
@@ -175,6 +254,7 @@ static float2 rnd2(uint2 p, uint frame, uint salt) {
     uint n = p.x * 1973u + p.y * 9277u + frame * 26699u + salt * 7919u; n = (n << 13u) ^ n; uint a = n * (n * n * 15731u + 789221u) + 1376312589u;
     uint b = a * 1664525u + 1013904223u; return float2(float(a & 0xffffffu), float(b & 0xffffffu)) / 16777216.0;
 }
+constant float AO_REACH = 1.4;   // only corners and gaps: the probes know about anything bigger
 static void basis(float3 n, thread float3& t, thread float3& b) { float3 u = abs(n.y) > 0.99 ? float3(1, 0, 0) : float3(0, 1, 0); t = normalize(cross(u, n)); b = cross(n, t); }
 static uint2 fullPx(uint2 gid, constant Globals& G) { uint s = uint(G.misc.y), f = uint(G.misc.x); return s == 1 ? gid : gid * 2 + uint2(f & 1u, (f >> 1u) & 1u); }
 kernel void rt_gen(uint2 gid [[thread_position_in_grid]], constant Globals& G [[buffer(0)]], device Ray* rays [[buffer(1)]], depth2d<float, access::read> gD [[texture(0)]], texture2d<float, access::read> gN [[texture(1)]]) {
@@ -191,12 +271,12 @@ kernel void rt_gen(uint2 gid [[thread_position_in_grid]], constant Globals& G [[
         float3 o = wp + N * (0.03 + dist * 0.002), t, b;
         float2 x1 = rnd2(gid, uint(G.misc.x), 1u), x2 = rnd2(gid, uint(G.misc.x), 2u);
         basis(G.sunDir.xyz, t, b);
-        float r = sqrt(x1.x) * 0.022, ph = x1.y * 6.2831853;   // the sun has a size: soft penumbrae
+        float r = sqrt(x1.x) * G.skyFar.w, ph = x1.y * 6.2831853;   // the sun has a size: shadows are crisp near what casts them and soften further off
         float3 L = normalize(G.sunDir.xyz + (t * cos(ph) + b * sin(ph)) * r);
         sr.origin = o; sr.direction = L; sr.maxDistance = dot(N, L) > 0.0 ? 600.0 : -1.0;
         basis(N, t, b);
         float r2 = sqrt(x2.x), p2 = x2.y * 6.2831853;
-        ar.origin = o; ar.direction = normalize(t * (r2 * cos(p2)) + b * (r2 * sin(p2)) + N * sqrt(max(0.0, 1.0 - x2.x))); ar.maxDistance = 4.0;
+        ar.origin = o; ar.direction = normalize(t * (r2 * cos(p2)) + b * (r2 * sin(p2)) + N * sqrt(max(0.0, 1.0 - x2.x))); ar.maxDistance = AO_REACH;
     }
     rays[idx] = sr; rays[idx + cnt] = ar;
 }
@@ -212,7 +292,7 @@ kernel void rt_resolve(uint2 gid [[thread_position_in_grid]], constant Globals& 
     float3 wp = worldPos(uv, d, G); float dist = length(wp - G.camPos.xyz);
     float hs = hits[idx], ha = hits[idx + cnt];
     float shadow = hs >= 0.0 ? 0.0 : 1.0;
-    float ao = ha >= 0.0 ? saturate(ha / 4.0) * 0.75 : 1.0;
+    float ao = ha >= 0.0 ? saturate(ha / AO_REACH) * 0.8 : 1.0;
     float2 puv = d > 0.9 ? uv : prevUv(uv, wp, G);
     float n = 1.0; float2 acc = float2(shadow, ao);
     if (G.post2.y > 0.5 && all(puv > 0.0) && all(puv < 1.0)) {
@@ -222,17 +302,20 @@ kernel void rt_resolve(uint2 gid [[thread_position_in_grid]], constant Globals& 
     }
     outT.write(float4(acc, dist, n), gid);
 }
-// Edge-aware blur: neighbours only count if they sit at a similar distance.
-kernel void rt_blur(uint2 gid [[thread_position_in_grid]], constant float4& P [[buffer(0)]], texture2d<float, access::read> src [[texture(0)]], texture2d<float, access::write> dst [[texture(1)]]) {
+// Edge-aware blur: neighbours only count as far as they lie in the same plane, so nothing bleeds round corners.
+kernel void rt_blur(uint2 gid [[thread_position_in_grid]], constant float4& P [[buffer(0)]], constant Globals& G [[buffer(1)]], texture2d<float, access::read> src [[texture(0)]], texture2d<float, access::write> dst [[texture(1)]], texture2d<float, access::read> gN [[texture(2)]]) {
     int w = int(src.get_width()), h = int(src.get_height());
     if (int(gid.x) >= w || int(gid.y) >= h) return;
     float4 c = src.read(gid); float2 sum = c.xy * 1.0; float ws = 1.0; int st = int(P.x);
+    if (c.z > 3999.0) { dst.write(c, gid); return; }
+    uint2 fp = min(fullPx(gid, G), uint2(uint(G.res.x) - 1, uint(G.res.y) - 1)); float3 N = normalize(gN.read(fp).xyz);
+    float2 uv = (float2(fp) + 0.5) * G.res.zw, du = float(st) * G.misc.y * G.res.zw; float3 v0 = rayRaw(uv, G), vx = rayRaw(uv + float2(du.x, 0.0), G) - v0, vy = rayRaw(uv + float2(0.0, du.y), G) - v0, p0 = normalize(v0) * c.z;
     float spread = clamp(6.0 / c.w, 0.6, 3.0);   // lean harder on neighbours while the history is thin
     for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
         if (x == 0 && y == 0) continue;
         int2 q = clamp(int2(gid) + int2(x, y) * st, int2(0), int2(w - 1, h - 1));
-        float4 s = src.read(uint2(q));
-        float wt = exp(-float(x * x + y * y) / (2.0 * spread)) * exp(-abs(s.z - c.z) / (0.03 * c.z + 0.02));
+        float4 s = src.read(uint2(q)); float3 o = normalize(v0 + vx * float(x) + vy * float(y)) * s.z - p0;
+        float wt = exp(-float(x * x + y * y) / (2.0 * spread)) * coplanar(o, N, c.z);
         sum += s.xy * wt; ws += wt;
     }
     dst.write(float4(sum / ws, c.z, c.w), gid);
@@ -240,7 +323,7 @@ kernel void rt_blur(uint2 gid [[thread_position_in_grid]], constant float4& P [[
 
 // ───────────────────────── lighting ─────────────────────────
 struct LOut { float4 color [[color(0)]]; float lin [[color(1)]]; };
-fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], texture2d<float> gA [[texture(0)]], texture2d<float> gN [[texture(1)]], texture2d<float> gE [[texture(2)]], depth2d<float> gD [[texture(3)]], texture2d<float> rt [[texture(4)]]) {
+fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], texture2d<float> gA [[texture(0)]], texture2d<float> gN [[texture(1)]], texture2d<float> gE [[texture(2)]], depth2d<float> gD [[texture(3)]], texture2d<float> rt [[texture(4)]], texture3d<float> air [[texture(5)]], texture2d<float> sheet [[texture(6)]]) {
     uint2 px = uint2(in.pos.xy);
     float d = gD.read(px);
     float3 cam = G.camPos.xyz, rd = rayDir(in.uv, G);
@@ -251,18 +334,19 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
     float4 a = gA.read(px), nr = gN.read(px);
     float3 N = normalize(nr.xyz), V = -rd, albedo = a.rgb;
     float metal = a.a, rough = clamp(nr.w, 0.035, 1.0);
-    // ray-traced shadow + AO, upsampled with depth-aware weights
+    // ray-traced shadow + AO at half size: take the neighbours that lie on the same surface
     float2 sa = float2(1.0);
     {
         float2 rs = G.res.xy / G.misc.y; float2 p = in.uv * rs - 0.5; float2 b = floor(p), f = p - b; float ws = 0.0; float2 acc = float2(0.0);
         for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
-            float4 s = rt.read(uint2(clamp(b + float2(i, j), float2(0.0), rs - 1.0)));
-            float wt = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y) * exp(-abs(s.z - dist) / (0.03 * dist + 0.02)) + 1e-4;
+            float2 q = clamp(b + float2(i, j), float2(0.0), rs - 1.0); float4 s = rt.read(uint2(q));
+            float3 at = rayDir((float2(fullPx(uint2(q), G)) + 0.5) * G.res.zw, G) * s.z;
+            float wt = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y) * coplanar(at - (wp - cam), N, dist) + 1e-4;
             acc += s.xy * wt; ws += wt;
         }
         sa = acc / ws;
     }
-    float shadow = sa.x, ao = 0.3 + 0.7 * sqrt(sa.y);
+    float shadow = sa.x, ao = sa.y;
     bool vm = d > 0.9;
     if (vm) { shadow = G.post2.w; ao = 1.0; }
     float3 Ls = G.sunDir.xyz, tint = float3(1.0);
@@ -278,26 +362,27 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
     if (vm) { diff = diff * 1.35 + 0.006; f0 = max(f0, float3(0.05)); }
     float3 sun = G.sunColor.rgb * G.sunDir.w;
     float3 col = shade(N, V, Ls, diff, f0, rough) * sun * shadow * tint;
-    float3 amb = mix(float3(luma(G.ambient.rgb)), G.ambient.rgb, 0.72);
-    float3 bounce = G.skyBot.rgb * 0.3 + sun * float3(0.085, 0.075, 0.062) * saturate(Ls.y);
-    float3 irr = mix(bounce, amb, N.y * 0.5 + 0.5) * 1.3;
+    // light from all round: sky, whatever the sun and the lamps have bounced off, and far away the lamps themselves
+    Spot at = spotOf(vm ? cam : wp, vm ? N * 0.2 : N, G); float near = lampsNear(dist, G);
+    float3 irr = airOn(air, at, N, G).rgb; if (near < G.air.x && G.counts.x > G.counts.z) irr += lampAir(air, at, N) * (G.air.x - near);
     col += diff * irr * ao;
-    float3 R = reflect(rd, N);
-    float3 env = mix(sky(R, G, false), irr, saturate(rough * 1.15));
-    float3 Fe = f0 + (max(float3(1.0 - rough), f0) - f0) * pow(1.0 - saturate(dot(N, V)), 5.0);
-    col += env * Fe * ao * mix(shadow * 0.5 + 0.5, 1.0, rough);
-    int nl = int(G.counts.x);
-    for (int i = 0; i < nl; i++) {
-        float3 lv = G.lights[i].pos.xyz - wp; float l2 = dot(lv, lv), r = G.lights[i].pos.w;
-        if (l2 > r * r) continue;
-        float l = sqrt(l2), fall = saturate(1.0 - l2 / (r * r)); fall = fall * fall / (1.0 + l2 * 0.03);
-        col += shade(N, V, lv / l, diff, f0, rough) * G.lights[i].color.rgb * fall * mix(ao, 1.0, 0.4);
+    // what a surface mirrors: sharp sky only where the sky can be seen from here
+    float3 env = irr;
+    if (rough < 0.72) {
+        float3 R = reflect(rd, N); float4 r = airOn(air, at, R, G);
+        float3 sharp = mix(sky(R, G, false), softSky(R, G), saturate(rough * 2.5 - 0.5)) * smoothstep(0.08, 0.85, r.a) + max(r.rgb - facing(G.open, R).rgb * r.a, 0.0);
+        env = mix(sharp, r.rgb, saturate(rough * 2.0 - 0.44));
     }
+    float3 Fe = f0 + (max(float3(1.0 - rough), f0) - f0) * pow(1.0 - saturate(dot(N, V)), 5.0);
+    col += env * Fe * ao;
+    int nl = int(G.counts.x);
+    for (int i = 0; i < nl; i++) { float3 L, c = lightAt(i, wp, near, L, sheet, G); if (c.x + c.y + c.z > 0.0) col += shade(N, V, L, diff, f0, rough) * c * mix(ao, 1.0, 0.4); }
     if (vm) {   // hero lighting on the weapon: a key over the right shoulder and a cool rim, scaled by how bright the surroundings are
         float3 fw = rayDir(float2(0.5), G), rgt = normalize(rayDir(float2(1.0, 0.5), G) - rayDir(float2(0.0, 0.5), G)), up = cross(rgt, fw);
-        float3 lvl = max(float3(luma(amb)) * float3(1.04, 1.0, 0.95) + sun * (0.05 + 0.13 * shadow), float3(0.16));
+        float3 round = airOn(air, at, float3(0.0, 1.0, 0.0), G).rgb; round = mix(float3(luma(round)), round, 0.4);
+        float3 lvl = max(round * float3(1.04, 1.0, 0.95) + sun * (0.05 + 0.13 * shadow), float3(0.14 / G.misc.z));
         col += shade(N, V, normalize(rgt * 0.45 + up * 0.85 - fw * 0.3), diff, f0, rough) * lvl * 2.4;
-        col += shade(N, V, normalize(-rgt * 0.9 + up * 0.25 + fw * 0.35), diff, f0, rough) * (luma(G.skyTop.rgb) * 0.5 + luma(amb) * 0.7) * float3(0.9, 0.97, 1.1) * 1.6;
+        col += shade(N, V, normalize(-rgt * 0.9 + up * 0.25 + fw * 0.35), diff, f0, rough) * lvl * float3(0.9, 0.97, 1.1) * 1.5;
         // worn edges and grimy creases, read from how the normals bend across neighbouring pixels
         int2 ip = int2(px), mxp = int2(G.res.xy) - 1;
         float3 nb[4]; const int2 off[4] = { int2(-2, 0), int2(2, 0), int2(0, -2), int2(0, 2) };
@@ -311,28 +396,41 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
 }
 
 // ───────────────────────── water ─────────────────────────
+static float swell(float2 q, float t) { return vnoise(q * 0.45 + t * float2(0.18, 0.11)) * 0.9 + vnoise(float2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 1.15 - t * float2(0.22, 0.14)) * 0.42 + vnoise(q * 3.1 + t * float2(-0.35, 0.4)) * 0.12; }
 fragment float4 water_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], texture2d<float> lin [[texture(0)]]) {
     float3 cam = G.camPos.xyz, rd = rayDir(in.uv, G);
-    float wy = G.ambient.w;
+    float wy = G.skyBot.w;
     if (abs(rd.y) < 1e-4) discard_fragment();
     float t = (wy - cam.y) / rd.y;
     float sd = lin.read(uint2(in.pos.xy)).r;
     if (t <= 0.0 || t > sd) discard_fragment();
     float3 p = cam + rd * t;
     float2 q = p.xz; float tm = G.camPos.w;
-    float e = 0.12, fade = 1.0 / (1.0 + t * 0.02);
-    float h0 = fbm(q * 0.35 + tm * float2(0.21, 0.13)) + 0.5 * fbm(q * 1.3 - tm * float2(0.3, 0.17));
-    float hx = fbm((q + float2(e, 0)) * 0.35 + tm * float2(0.21, 0.13)) + 0.5 * fbm((q + float2(e, 0)) * 1.3 - tm * float2(0.3, 0.17));
-    float hz = fbm((q + float2(0, e)) * 0.35 + tm * float2(0.21, 0.13)) + 0.5 * fbm((q + float2(0, e)) * 1.3 - tm * float2(0.3, 0.17));
-    float3 n = normalize(float3(-(hx - h0) / e * 0.55 * fade, 1.0, -(hz - h0) / e * 0.55 * fade));
+    float e = 0.10 + t * 0.002, calm = 1.0 / (1.0 + t * 0.012);          // ripples too small to draw are smoothed away with distance
+    float h0 = swell(q, tm); float2 slope = float2(swell(q + float2(e, 0.0), tm) - h0, swell(q + float2(0.0, e), tm) - h0) / e * 0.24 * calm;
+    float3 n = normalize(float3(-slope.x, 1.0, -slope.y));
     bool below = cam.y < wy; if (below) n = -n;
     float fres = 0.02 + 0.98 * pow(1.0 - saturate(dot(n, -rd)), 5.0);
-    float3 sun = G.sunColor.rgb * G.sunDir.w;
-    float3 deep = G.water.rgb * (G.ambient.rgb * 1.4 + sun * 0.12 * saturate(G.sunDir.y));
-    float3 col; float alpha;
-    if (below) { col = mix(deep * 3.0 + sky(float3(rd.x, abs(rd.y), rd.z), G, true) * 0.5, deep, fres); alpha = 0.85; }
-    else { col = mix(deep, sky(reflect(rd, n), G, true), fres); alpha = saturate(fres + 1.0 - exp(-(sd - t) * 0.55)); col = applyFog(col, cam, rd, t, G); }
-    return float4(col, alpha);
+    float3 sun = G.sunColor.rgb * G.sunDir.w, light = G.open[2].rgb + sun * 0.3 * saturate(G.sunDir.y);
+    if (below) { float3 deep = G.water.rgb * light; return float4(mix(deep * 2.0 + sky(float3(rd.x, abs(rd.y), rd.z), G, true) * 0.5, deep, fres), 0.85); }
+    float way = sd - t, depth = way * abs(rd.y);                           // how much water the eye looks through, and how deep it is there
+    float3 body = mix(G.water.rgb, G.water.rgb * float3(1.5, 1.9, 1.7) + float3(0.01, 0.05, 0.05), exp(-depth * 0.7)) * light;
+    float3 R = reflect(rd, n); R.y = abs(R.y); float3 col = mix(body, sky(R, G, false), fres); float alpha = saturate(fres + 1.0 - exp(-way * 0.34));
+    // the sun (or moon) breaks up into sparks on facets that happen to tilt the right way
+    float3 H = normalize(G.sunDir.xyz - rd); float2 tilt = H.xz / max(H.y, 0.05) + slope * 0.6; float lobe = exp(-dot(tilt, tilt) * 26.0);
+    float2 g = q * (5.0 / (1.0 + t * 0.03)); float spark = vnoise(g + tm * float2(0.9, 0.5)) * vnoise(g * 1.7 - tm * float2(0.6, 1.1)); spark = smoothstep(0.34, 0.62, spark) * 5.0 + 0.12;
+    col += sun * lobe * spark * (0.12 + fres); alpha = max(alpha, saturate(lobe * spark * 0.4));
+    // lamps on the shore draw long streaks
+    int first = int(G.counts.z), last = int(G.counts.x);
+    for (int i = first; i < last; i++) {
+        float3 v = G.lights[i].pos.xyz - p; float l2 = dot(v, v); float3 h = normalize(v / sqrt(l2) - rd); float2 k = h.xz / max(h.y, 0.05) + slope * 0.7;
+        col += G.lights[i].color.rgb * exp(-dot(k, k) * 70.0) * fres * G.air.x * 26.0 / (30.0 + l2);
+    }
+    // foam where the water runs up against something
+    float lace = fbm(q * 1.9 + slope * 2.0 + tm * float2(0.10, -0.07)), edge = 1.0 - smoothstep(0.0, 0.42 + 0.14 * sin(tm * 0.7 + lace * 9.0), depth);
+    float foam = edge * smoothstep(0.42, 0.68, lace + edge * 0.28) * saturate(1.2 - t * 0.008);
+    col = mix(col, light * 0.62, foam); alpha = max(alpha, foam * 0.9);
+    return float4(applyFog(col, cam, rd, t, G), alpha);
 }
 
 // ───────────────────────── gummies: ray-marched jelly ─────────────────────────
@@ -356,7 +454,7 @@ static float gmap(float3 p, constant GummyU& U) {
     return d;
 }
 struct GumOut { float4 color [[color(0)]]; float lin [[color(1)]]; float depth [[depth(any)]]; };
-fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]], constant GummyU& U [[buffer(1)]], texture2d<float> scene [[texture(0)]]) {
+fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]], constant GummyU& U [[buffer(1)]], texture2d<float> scene [[texture(0)]], texture3d<float> air [[texture(1)]], texture2d<float> sheet [[texture(2)]]) {
     float3 cam = G.camPos.xyz, rdw = normalize(in.wpos - cam);
     float3 ro = (U.invModel * float4(cam, 1.0)).xyz, rd = (U.invModel * float4(rdw, 0.0)).xyz;
     float sc = length(rd); rd /= sc;
@@ -399,8 +497,10 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     float wrap = saturate((NoL + 0.7) / 1.7);
     float strength = 1.0 - exp(-0.9 * dens * ti);                         // more jelly along the ray, more of it to light up
     float3 scat = mix(float3(1.0), base, 0.55) * sun * lit * (0.15 + 0.12 * wrap + 0.9 * fwd) * strength;
-    float3 amb = mix(float3(luma(G.ambient.rgb)), G.ambient.rgb, 0.72);
-    float3 irr = mix(G.skyBot.rgb * 0.35 + sun * 0.05, amb, N.y * 0.5 + 0.5);
+    // light from all round, and what comes through from the far side: in the shade that is what makes them glow
+    Spot at = spotOf(wp, N * 0.35, G); float near = lampsNear(o.lin, G); float4 front = airOn(air, at, N, G); float3 back = airOn(air, at, -N, G).rgb, irr = front.rgb;
+    if (near < G.air.x && G.counts.x > G.counts.z) irr += lampAir(air, at, N) * (G.air.x - near);
+    float3 through = (irr + back) * 0.5;
     float3 deep = mix(base, base * base, saturate(ti * dens * 0.45));     // thick jelly runs deeper in colour
     float occ = saturate(0.4 + 0.6 * gmap(p + nl * 0.1, U) / 0.1);        // creases: neck, armpits, between the feet
     float cloud = 0.88 + 0.24 * vnoise(qm.xy * 4.3 + qm.z * 2.9);         // it is never perfectly even inside
@@ -408,10 +508,7 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     float3 spec = float3(0.0), local = float3(0.0);
     int nlights = int(G.counts.x);
     for (int i = 0; i < nlights; i++) {
-        float3 lv = G.lights[i].pos.xyz - wp; float l2 = dot(lv, lv), r = G.lights[i].pos.w;
-        if (l2 > r * r) continue;
-        float l = sqrt(l2), fall = saturate(1.0 - l2 / (r * r)); fall = fall * fall / (1.0 + l2 * 0.03);
-        float3 Lp = lv / l, lc = G.lights[i].color.rgb * fall;
+        float3 Lp, lc = lightAt(i, wp, near, Lp, sheet, G); if (lc.x + lc.y + lc.z <= 0.0) continue;
         local += lc * (0.07 + 0.2 * saturate((dot(N, Lp) + 0.7) / 1.7) + 0.2 * pow(saturate(-dot(N, Lp)), 2.0));
         spec += lc * D_GGX(saturate(dot(N, normalize(V + Lp))), 0.09) * 0.02 * saturate(dot(N, Lp));
     }
@@ -426,10 +523,10 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     for (int i = 0; i < 6; i++) { float a = ang + float(i) * 1.0472; behind += scene.sample(sLin, clamp(suv + float2(cos(a), sin(a)) * asp * br * ((i & 1) == 0 ? 1.0 : 0.55), float2(0.002), float2(0.998))).rgb * 0.125; }
     float3 Tv = exp(-ext * ti * dens);
     float edge = pow(1.0 - NoV, 2.5);
-    float3 body = (scat + (deep * irr * 0.65 + base * local) * strength * occ + base * irr * 0.12) * cloud + behind * Tv + base * (irr * 0.35 + sun * 0.05) * edge;
+    float3 body = (scat + (deep * mix(irr, through, 0.4) * 0.8 + base * local) * strength * occ + base * through * (0.16 + 0.22 * exp(-ti * dens * 1.5))) * cloud + behind * Tv + base * (irr * 0.4 + sun * 0.05) * edge;
     // the skin: a soft waxy sheen with a small wet glint on top, not a mirror
     float3 R = reflect(rdw, N);
-    float3 refl = mix(sky(R, G, false), mix(G.skyBot.rgb, mix(G.skyMid.rgb, G.skyTop.rgb, saturate(R.y)), saturate(R.y * 4.0 + 0.5)), 0.75) * mix(0.4, 0.75, U.params.y);
+    float4 r = airOn(air, at, R, G); float3 refl = softSky(R, G) * smoothstep(0.08, 0.85, r.a) * 0.7 + max(r.rgb - facing(G.open, R).rgb * r.a, 0.0);
     float fres = 0.03 + 0.6 * pow(1.0 - NoV, 5.0);
     float3 H = normalize(V + L); float NoH = saturate(dot(N, H));
     spec += sun * (D_GGX(NoH, 0.1) * 0.016 + D_GGX(NoH, 0.3) * 0.03) * saturate(NoL);
@@ -485,11 +582,10 @@ fragment float4 down_fs(FsIn in [[stage_in]], constant float4& P [[buffer(0)]], 
     }
     return float4((a + b + c + d) * 0.25, 1.0);
 }
-static float3 aces(float3 c) {
-    c *= 0.95;
-    float3 v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)), dot(c, float3(0.07600, 0.90834, 0.01566)), dot(c, float3(0.02840, 0.13383, 0.83777)));
-    v = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
-    return saturate(float3(dot(v, float3(1.60475, -0.53108, -0.07367)), dot(v, float3(-0.10208, 1.10813, -0.00605)), dot(v, float3(-0.00327, -0.07276, 1.07602))));
+// Film: a gentle toe that keeps shadows readable, a straight middle and a long shoulder. Half of it works on each channel alone, so bright colours go pale the way they do on film; half on the brightest one, which keeps them pure.
+static float3 film(float3 c) {
+    float m = max(c.r, max(c.g, c.b)), k = m * (1.71 * m + 0.197) / (m * (1.6 * m + 1.048) + 0.2103);
+    return saturate(mix(c * (1.71 * c + 0.197) / (c * (1.6 * c + 1.048) + 0.2103), c * (k / max(m, 1e-4)), 0.45));
 }
 fragment float4 final_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], texture2d<float> hdr [[texture(0)]], texture2d<float> b0 [[texture(1)]], texture2d<float> b1 [[texture(2)]], texture2d<float> b2 [[texture(3)]], texture2d<float> b3 [[texture(4)]]) {
     float tm = G.camPos.w, wob = G.water.w;
@@ -507,13 +603,12 @@ fragment float4 final_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]]
     c *= G.misc.z;
     c = mix(c, c * float3(1.18, 0.86, 1.3) + float3(0.02, 0.0, 0.035), G.post.y * (0.35 + r2 * 1.6));   // sugar rush
     c = mix(c, c * float3(0.6, 0.95, 1.0), wob * 0.6);
-    c = aces(c);
+    c = film(c);
     float l = luma(c);
-    c = mix(float3(l), c, G.post.x);
-    c = saturate((c - 0.5) * 1.06 + 0.5);
+    c = max(mix(float3(l), c, G.post.x), 0.0) * mix(G.cool.rgb, G.warm.rgb, smoothstep(0.0, 0.5, l));
     c *= 1.0 - (G.post2.x + wob * 0.3) * smoothstep(0.12, 0.62, r2);
     c = mix(c, float3(0.95, 0.04, 0.12) * (0.3 + l), saturate(G.post.z) * 0.8 * smoothstep(0.1, 0.55, r2));
-    c = pow(saturate(c), float3(1.0 / 2.2));
+    c = pow(saturate(c), float3(1.0 / 2.2)); c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
     c += (hash21(in.pos.xy + fract(tm) * 91.7) - 0.5) * (1.6 / 255.0);   // dither after encoding, so it never shows as grain in the dark
     return float4(saturate(c), 1.0);
 }
