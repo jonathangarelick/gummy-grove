@@ -268,7 +268,7 @@ impl World {
             let s = half * 2.0;
             let m = if i == 1 { paint(0x2f9c95) } else { BRICK };
             k.bx(m, s, h - y0 - 0.16, s, 0.0, sy + (h + y0 - 0.16) / 2.0, 0.0).bx(SLAB, s + 0.3, 0.16, s + 0.3, 0.0, sy + h - 0.08, 0.0);
-            if i == 1 { decal(dk, at.mural, 0.0, sy + (h + y0 - 0.16) / 2.0, half + 0.012, s * 0.96, (h - y0 - 0.16) * 0.96, 0xffffff, 1.0, 0.0, 0.85); }
+            if i == 1 { decal(dk, at.frieze, 0.0, sy + (h + y0 - 0.16) / 2.0, half + 0.012, s * 0.96, (h - y0 - 0.16) * 0.96, 0xffffff, 1.0, 0.0, 0.85); }
             for sx in [-1.0, 1.0] { for sz in [-1.0, 1.0] { let (px, pz) = (sx * (half - 0.25), sz * (half - 0.25)); k.cyl(RUST, 0.035, 0.035, v3(px, sy + h, pz), v3(px + rng.r(-0.1, 0.1), sy + h + rng.r(0.7, 1.4), pz), 5, false); } }
             self.solids.push(Solid::boxy(0.0, 0.0, half, half, 0.0, sy + y0 - 1.0, sy + h, true));
             y0 = h;

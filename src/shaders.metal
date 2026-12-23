@@ -217,31 +217,109 @@ vertex GOut g_vs(uint vid [[vertex_id]], uint iid [[instance_id]], const device 
     return o;
 }
 struct GFrag { float4 albedo [[color(0)]]; float4 normal [[color(1)]]; float4 emissive [[color(2)]]; };
+// Texture layers the shader treats in a special way (numbered as in tex.rs).
+constant uint PLASTER = 1u, BRICK = 2u, CONC = 3u, GROUND = 4u, CORR = 5u, SAND = 7u, RUSTY = 9u, HILL = 11u, DOOR = 12u, SHUTTER = 13u, GRASS = 14u, BRICK2 = 15u, RENDER = 16u, SLAB = 17u, SETT = 18u, TILES = 19u, IRON = 23u, GRAIN = 24u, WEAR = 25u;
 fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], texture2d_array<float> texA [[texture(0)]], texture2d_array<float> texN [[texture(1)]]) {
     uint layer = uint(in.mat.x * 255.0 + 0.5);
-    float4 a = texA.sample(sRep, in.uv, layer), nr = texN.sample(sRep, in.uv, layer);
-    float3 N = normalize(in.nrm + float3(0.0, 1e-6, 0.0));
+    float3 N = normalize(in.nrm + float3(0.0, 1e-6, 0.0)), toCam = G.camPos.xyz - in.wpos;
     float3 dp1 = dfdx(in.wpos), dp2 = dfdy(in.wpos); float2 du1 = dfdx(in.uv), du2 = dfdy(in.uv);
+    float3 Ng = cross(dp1, dp2); if (dot(Ng, toCam) < 0.0) Ng = -Ng;
+    if (dot(N, Ng) < 0.0) N = -N;                       // the back of a sheet or a leaf is lit from its own side
+    if (layer == 0u) {
+        float3 c = in.color.rgb; GFrag f;
+        f.albedo = float4(c, in.mat.z); f.normal = float4(N, in.mat.y > 0.004 ? in.mat.y : 0.5);
+        // what glows by day has a colour of its own by night
+        f.emissive = float4(c * in.emis.x + float3(1.0, 0.7, 0.36) * (in.emis.x > 0.0 ? c : float3(1.0)) * in.emis.y * 3.2, 1.0); return f;
+    }
     float3 p2 = cross(dp2, N), p1 = cross(N, dp1);
     float3 T = p2 * du1.x + p1 * du2.x, B = p2 * du1.y + p1 * du2.y;
-    float inv = rsqrt(max(dot(T, T), dot(B, B)) + 1e-20);
-    float2 t = nr.xy * 2.0 - 1.0;
-    if (layer == 4u || layer == 7u || layer == 14u) {   // big open surfaces: fold in a second copy, turned and rescaled, so the pattern never lines up
-        float2 uv2 = float2(0.8 * in.uv.x - 0.6 * in.uv.y, 0.6 * in.uv.x + 0.8 * in.uv.y) * 0.57 + float2(0.37, 0.11);
-        float m = smoothstep(0.3, 0.7, vnoise(in.wpos.xz * 0.06 + 3.7) * 0.65 + vnoise(in.wpos.xz * 0.19 + 11.0) * 0.35);
-        float4 a2 = texA.sample(sRep, uv2, layer), n2 = texN.sample(sRep, uv2, layer);
-        float2 t2 = n2.xy * 2.0 - 1.0; t2 = float2(0.8 * t2.x + 0.6 * t2.y, -0.6 * t2.x + 0.8 * t2.y);
-        a = mix(a, a2, m); t = mix(t, t2, m); nr.z = mix(nr.z, n2.z, m);
+    float inv = rsqrt(max(dot(T, T), dot(B, B)) + 1e-20), dist = length(toCam), px = max(length(dp1), length(dp2));   // px: metres to a pixel
+    bool flat_ = abs(N.y) > 0.7, wall = layer == PLASTER || layer == BRICK || layer == CONC || layer == RENDER || layer == TILES;
+    float2 wp = flat_ ? in.wpos.xz : float2(in.wpos.x + in.wpos.z, in.wpos.y), uv = in.uv;
+    // slow and quick noise, lying still in the world: whatever is uneven about a surface comes from here, so it never repeats
+    float4 far = texN.sample(sRep, wp * 0.041, WEAR), mid = texN.sample(sRep, wp * 0.23 + 0.37, WEAR);
+    float3 tone = float3(1.0); uint lay = layer;
+    if (layer == BRICK) {                               // every brick is dealt from one of two packs, and has a colour of its own
+        float row = floor(uv.y * 10.0), r10 = row - 10.0 * floor(row * 0.1), col = floor(uv.x * 7.0 + 0.5 * (row - 2.0 * floor(row * 0.5)) + 0.1 * sin(r10 * 2.4));
+        float h = hash21(float2(col, row) * 0.317 + 7.3), h2 = fract(h * 57.3); if (h > 1.04 - 0.42 * far.y * far.y) lay = BRICK2;
+        tone = float3(0.92 + 0.15 * h2, 0.94 + 0.12 * h2, 0.95 + 0.1 * fract(h * 91.7));
     }
-    float3 n = layer == 0 ? N : normalize(T * inv * t.x + B * inv * t.y + N * sqrt(saturate(1.0 - dot(t, t))));
-    float macro = 0.86 + 0.28 * vnoise(in.wpos.xz * 0.11 + in.wpos.y * 0.17);   // break up tiling
-    float near = saturate(1.0 - distance(in.wpos, G.camPos.xyz) / 22.0);
-    macro *= 1.0 + (vnoise(in.wpos.xz * 41.0 + in.wpos.y * 33.0) - 0.5) * 0.16 * near;   // grain up close, where the texture runs out of pixels
-    float3 alb = a.rgb * in.color.rgb * (layer == 0 ? 1.0 : macro);
+    if (layer == HILL) { float h = hash21(floor(N.xz * 913.0)); uv = uv * 0.25 + float2(floor(h * 4.0), floor(fract(h * 37.0) * 4.0)) * 0.25; tone *= 0.86 + 0.24 * fract(h * 101.0); du1 *= 0.25; du2 *= 0.25; }
+    float4 a = texA.sample(sRep, uv, lay, gradient2d(du1, du2)), nr = texN.sample(sRep, uv, lay, gradient2d(du1, du2)); float2 t = nr.xy * 2.0 - 1.0;
+    if (layer == GROUND || layer == SAND || layer == GRASS || layer == SLAB || layer == PLASTER || layer == RENDER) {   // fold in a second copy, turned and rescaled, so the pattern never lines up
+        float2 uv2 = float2(0.8 * uv.x - 0.6 * uv.y, 0.6 * uv.x + 0.8 * uv.y) * 0.67 + float2(0.37, 0.11); float m = smoothstep(0.35, 0.65, far.y * 0.6 + mid.x * 0.4);
+        float4 a2 = texA.sample(sRep, uv2, lay), n2 = texN.sample(sRep, uv2, lay); float2 t2 = n2.xy * 2.0 - 1.0; t2 = float2(0.8 * t2.x + 0.6 * t2.y, -0.6 * t2.x + 0.8 * t2.y);
+        a = mix(a, a2, m); t = mix(t, t2, m); nr = mix(nr, n2, m);
+    }
+    float rough = in.mat.y > 0.004 ? in.mat.y : nr.z, metal = in.mat.z; float3 tint = in.color.rgb, alb = a.rgb * tint * tone;
+    float glow = 0.0, grit = 0.25;
+    if (layer == HILL) { alb = a.rgb * mix(mix(tint, float3(luma(tint)), 0.25) * tone, float3(1.0), saturate(a.a * 2.0)); glow = saturate(a.a * 2.0 - 1.0); }
+    else if (layer == TILES) { alb = a.rgb * mix(tint, float3(1.0), a.a); }
+    else if (layer == CORR || layer == SHUTTER || layer == IRON || layer == DOOR) {
+        // old paint: chalky where the sun gets at it, gone where the damp does
+        float cut = mix(0.985, 0.76, far.z * far.z), soft = clamp(px * 6.0, 0.02, 0.5), bare = saturate((a.a - cut) / soft + 0.5);
+        alb = mix(alb, float3(luma(alb)) * 1.1 + 0.03, 0.22 * far.w);
+        float3 under = layer == DOOR || (layer == SHUTTER && metal < 0.01) ? float3(0.24, 0.165, 0.1) * (0.7 + 0.6 * mid.y) : texA.sample(sRep, uv * 1.3, RUSTY, gradient2d(du1 * 1.3, du2 * 1.3)).rgb;
+        float halo = saturate((a.a - cut + 0.07) / (soft + 0.07)); alb = mix(alb * mix(float3(1.0), float3(0.8, 0.68, 0.56), halo * 0.6), under, bare); rough = mix(rough, 0.92, bare); metal *= 1.0 - bare;
+    }
+    if (flat_ && layer == SLAB) {
+        // poured a bit at a time by different people: every pour has its own colour, and a joint to the next
+        float2 q = wp + (mid.xy - 0.5) * 0.1; float row = floor(q.y / 1.9); q.x += hash21(float2(row, 3.1)) * 2.3;
+        float2 c = q / float2(2.7, 1.9), id = floor(c), f = c - id; float h = hash21(id * 0.731 + 1.7);
+        float2 e = min(f, 1.0 - f) * float2(2.7, 1.9); float joint = (1.0 - smoothstep(0.004, 0.012 + px, min(e.x, e.y))) * saturate(0.016 / px);
+        alb *= mix(float3(0.8, 0.78, 0.74), float3(1.1, 1.1, 1.09), h) * (1.0 - 0.45 * joint); rough = mix(rough, 0.62, 0.35 * fract(h * 17.0));
+        float crack = a.a * smoothstep(0.35, 0.65, far.x); alb *= 1.0 - 0.4 * crack;
+        float foul = smoothstep(0.5, 0.95, mid.z * 0.55 + far.w * 0.45); alb *= mix(float3(1.0), float3(0.62, 0.57, 0.5), foul * 0.7); grit = 0.5;
+    }
+    if (flat_ && layer == GROUND) {
+        alb *= mix(float3(0.92, 0.92, 0.93), float3(1.05, 1.03, 0.99), far.x * 0.7 + mid.x * 0.3); grit = 0.8;
+        float2 c = wp / float2(5.3, 4.1), id = floor(c), f = (c - id - 0.5) * float2(5.3, 4.1); float h = hash21(id * 0.913 + 4.1);   // squares cut out for some pipe and filled in again
+        if (h > 0.72) {
+            float2 hs = float2(0.7 + 1.5 * fract(h * 31.0), 0.45 + 1.1 * fract(h * 73.0)), o = f - (float2(fract(h * 11.0), fract(h * 17.0)) - 0.5) * (float2(5.0, 3.8) - 2.0 * hs);
+            float d = max(abs(o.x) - hs.x, abs(o.y) - hs.y) + (mid.y - 0.5) * 0.06, in_ = 1.0 - smoothstep(-px, px, d), rim = (1.0 - smoothstep(0.0, 0.025 + px, abs(d))) * saturate(0.03 / px);
+            alb *= mix(1.0, h > 0.88 ? 0.86 : 1.13, in_) * (1.0 - 0.3 * rim); rough = mix(rough, 0.86, in_);
+        }
+        float s = far.x * 0.6 + mid.z * 0.4, w = clamp(px * 0.5, 0.01, 0.2), open = saturate((s - 0.77) / w + 0.5);    // where the asphalt has gone, the old setts look out
+        if (open > 0.0) {
+            float4 g = texA.sample(sRep, wp * 0.5, SETT, gradient2d(dp1.xz * 0.5, dp2.xz * 0.5)), gn = texN.sample(sRep, wp * 0.5, SETT, gradient2d(dp1.xz * 0.5, dp2.xz * 0.5));
+            float lip = saturate(1.0 - (s - 0.77) / 0.035); alb = mix(alb, g.rgb * tint * (1.0 - 0.5 * lip), open); t = mix(t, gn.xy * 2.0 - 1.0, open); rough = mix(rough, gn.z, open);
+        }
+        float dust = smoothstep(0.45, 0.95, mid.x * 0.5 + far.y * 0.5); alb = mix(alb, float3(0.3, 0.25, 0.18) * (0.8 + 0.4 * mid.w), dust * 0.35); alb *= 1.0 - 0.35 * a.a * (1.0 - open);
+    }
+    if (layer == SAND) { alb *= mix(float3(0.84, 0.8, 0.78), float3(1.12, 1.12, 1.1), far.x * 0.6 + mid.y * 0.4); grit = 0.7; }
+    if (wall) {
+        // the corners say how high up the wall we are: 0 at the ground, 1 under the roof; things that are not walls have no say in it
+        float up = (in.color.a * 255.0 - 128.0) / 125.0, low = 0.0, top = 0.0; if (in.color.a < 0.99) { low = saturate(1.0 - up / 0.24); top = saturate((up - 0.68) / 0.28); }
+        float3 w = texA.sample(sRep, uv * float2(0.5, 0.055) + float2(0.0, floor(in.wpos.y * 0.2) * 0.31), WEAR).rgb; float4 chip = texA.sample(sRep, uv * 0.61, WEAR);
+        if (layer == PLASTER) { alb = mix(alb, float3(luma(alb)) * 1.12 + 0.02, 0.3 * far.z * (1.0 - low)); alb *= 0.92 + 0.16 * far.w; alb *= 1.0 - 0.5 * a.a * smoothstep(0.4, 0.7, far.y); }
+        if (layer == PLASTER || (layer == RENDER && in.color.a < 0.99)) {    // paint comes off down to the render, render was never finished or has let go of the bricks
+            bool raw = layer == RENDER; float s = far.x * 0.42 + mid.x * 0.3 + chip.b * 0.28, cut = raw ? 0.7 - 0.08 * low : 0.85 - 0.17 * low - 0.06 * top, step_ = raw ? 0.0 : 0.05;
+            float aa = clamp(px * 0.7, 0.006, 0.12), gone = saturate((s - cut) / aa + 0.5), deep = saturate((s - cut - step_) / aa + 0.5);
+            if (gone > 0.0) {
+                float4 r = texA.sample(sRep, uv, RENDER, gradient2d(du1, du2)), rn = texN.sample(sRep, uv, RENDER, gradient2d(du1, du2)), b = texA.sample(sRep, uv, BRICK, gradient2d(du1, du2)), bn = texN.sample(sRep, uv, BRICK, gradient2d(du1, du2));
+                float lip = saturate(1.0 - (s - cut) / 0.02), lip2 = saturate(1.0 - (s - cut - step_) / 0.03);
+                float3 u = mix(r.rgb * (1.0 - 0.3 * lip), b.rgb * (1.0 - 0.4 * lip2), deep); alb = mix(alb, u, gone); t = mix(t, mix(rn.xy, bn.xy, deep) * 2.0 - 1.0, gone); rough = mix(rough, 0.93, gone);
+            }
+        }
+        // rain washes the soot off the roof in streaks; damp and mud climb from the ground
+        float run = smoothstep(0.0, 0.7, w.r + top * 1.15 - 1.12) * (0.7 + 0.3 * w.g); alb *= mix(float3(1.0), layer == TILES ? float3(0.8) : float3(0.5, 0.48, 0.44), run * (0.55 + 0.4 * far.y));
+        float damp = smoothstep(0.35, 0.85, low * 1.15 + (mid.y - 0.5) * 0.5 + (chip.a - 0.5) * 0.25); alb *= mix(float3(1.0), float3(0.74, 0.68, 0.6), smoothstep(0.0, 0.5, low + (mid.y - 0.6) * 0.4));
+        alb = mix(alb, float3(0.15, 0.125, 0.09) * (0.8 + 0.5 * mid.w), damp * 0.5);
+        if (layer == BRICK || layer == CONC) {
+            alb *= mix(float3(0.88, 0.89, 0.9), float3(1.1, 1.09, 1.08), far.x * 0.6 + mid.x * 0.4) * (1.0 - 0.25 * a.a);
+            float moss = smoothstep(0.72, 0.95, chip.a * 0.5 + far.y * 0.35 + low * 0.3); alb = mix(alb, float3(0.09, 0.1, 0.05), moss * 0.4);
+        }
+        grit = layer == TILES ? 0.0 : layer == PLASTER ? 0.45 : 0.6;
+    }
+    float close = saturate(1.35 - dist / 9.0);          // sand and pores, where the texture itself runs out of pixels
+    if (close > 0.0 && grit > 0.0) {
+        float4 g = texN.sample(sRep, wp * 3.7, GRAIN, gradient2d(float2(px * 3.7, 0.0), float2(0.0, px * 3.7))); t += (g.xy * 2.0 - 1.0) * grit * close; alb *= 1.0 + (g.w - 0.5) * grit * 0.7 * close;
+    }
+    float3 n = normalize(T * inv * t.x + B * inv * t.y + N * sqrt(saturate(1.0 - dot(t, t))));
     GFrag o;
-    o.albedo = float4(alb, in.mat.z);
-    o.normal = float4(n, in.mat.y > 0.004 ? in.mat.y : nr.z);
-    o.emissive = float4(alb * in.emis.x + float3(1.0, 0.7, 0.36) * in.emis.y * 3.2 + alb * a.a * G.sunColor.w * 2.6, 1.0);
+    o.albedo = float4(saturate(alb), metal);
+    o.normal = float4(n, rough);
+    o.emissive = float4(alb * in.emis.x + float3(1.0, 0.7, 0.36) * (wall ? 0.0 : in.emis.y) * 3.2 + float3(1.0, 0.66, 0.34) * glow * G.sunColor.w * 1.1, 1.0);
     return o;
 }
 // Decals blend into albedo, and either roughen (paint) or wet (puddles, goo) the surface.
@@ -254,8 +332,14 @@ vertex DOut d_vs(uint vid [[vertex_id]], const device Vertex* verts [[buffer(0)]
     return o;
 }
 struct DFrag { float4 albedo [[color(0)]]; float4 normal [[color(1)]]; };
-fragment DFrag d_fs(DOut in [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
+fragment DFrag d_fs(DOut in [[stage_in]], constant Globals& G [[buffer(2)]], texture2d<float> atlas [[texture(0)]], texture2d_array<float> texN [[texture(1)]]) {
     float4 t = atlas.sample(sLin, in.uv) * in.color.a;
+    // pictures wear with the wall they are on: chips and thin places lie still in the world
+    float3 p = worldPos(in.pos.xy * G.res.zw, in.pos.z, G); float2 q = float2(p.x + p.z, p.y), dx = dfdx(q), dy = dfdy(q);
+    if (abs(in.nrm.y) < 0.5) {
+        float4 n = texN.sample(sRep, q * 0.31, WEAR, gradient2d(dx * 0.31, dy * 0.31)), m = texN.sample(sRep, q * 1.3, WEAR, gradient2d(dx * 1.3, dy * 1.3));
+        t *= (1.0 - 0.85 * smoothstep(0.78, 0.8, n.y * 0.34 + m.z * 0.36 + m.w * 0.3)) * (0.88 + 0.12 * m.y); t.rgb *= 0.86 + 0.14 * n.z;
+    }
     DFrag o; o.albedo = float4(t.rgb * in.color.rgb, t.a); o.normal = float4(normalize(in.nrm), t.a); return o;
 }
 
