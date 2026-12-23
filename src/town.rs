@@ -360,7 +360,7 @@ impl Town {
         for j in 0..N { for i in 0..N {
             let c = self.cells[j * N + i]; let q = self.quad(i, j);
             if !c.kind.walkable() { if c.kind == Kind::House { floor(k, mat(L_FLAT, 0x17120f, 1.0, 0.0), &q, self.lots[c.lot as usize].lo - 0.9); } continue; }
-            let m = self.paving(i, j); let h = Self::slope(c); let grow: [f32; 4] = std::array::from_fn(|s| if self.walled(i, j, s) { -0.55 } else { 0.0 }); let big = inset(&q, grow);
+            let m = self.paving(i, j); let h = Self::slope(c); let grow: [f32; 4] = std::array::from_fn(|s| if !self.walled(i, j, s) { 0.0 } else { let c = self.cell(i as i32 + D4[s].0, j as i32 + D4[s].1); if matches!(c.kind, Kind::Room(_)) { (self.lots[c.lot as usize].storeys[0].off[(s + 2) % 4] - 0.1).min(0.0) } else { -0.55 } }); let big = inset(&q, grow);
             match c.kind {
                 Kind::Stairs(d) => {
                     let s = (d + 2) % 4; solids.push(Solid::quad(std::array::from_fn(|n| q[(s + n) % 4]), -30.0, c.y, 1.5, true));
@@ -389,7 +389,7 @@ impl Town {
                 if j >= QUAY { continue; }
                 let (a, b) = (q[(s + 1) % 4], q[s]); let w = a.distance(b); let low = (o.0.min(l), o.1.min(r));
                 k.quad4(CONC.shade(0.82), [v3(a.x, low.0 - 0.3, a.y), v3(b.x, low.1 - 0.3, b.y), v3(b.x, r, b.y), v3(a.x, l, a.y)], [v2(0.0, low.0), v2(w, low.1), v2(w, r), v2(0.0, l)]);
-                let drop = (l - o.0).max(r - o.1); if drop < 0.45 { continue; }
+                let drop = (l - o.0).max(r - o.1); if drop < 0.45 || matches!(c.kind, Kind::Room(_)) { continue; }
                 let tall = if drop < 1.2 { 0.3 } else if (i * 7 + j * 13 + s * 5) % 10 < 7 { 0.95 } else { 0.22 };
                 self.kerb(k, solids, &q, s, h, tall, if (i / 3 + j / 3) % 2 == 0 { BRICK } else { CONC });
             }
