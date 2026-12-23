@@ -185,7 +185,7 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
         alb *= mix(float3(0.92, 0.92, 0.93), float3(1.05, 1.03, 0.99), far.x * 0.7 + mid.x * 0.3); grit = 0.8;
         float2 c = wp / float2(5.3, 4.1), id = floor(c), f = (c - id - 0.5) * float2(5.3, 4.1); float h = hash21(id * 0.913 + 4.1);   // squares cut out for some pipe and filled in again
         if (h > 0.72) { float2 hs = float2(0.7 + 1.5 * fract(h * 31.0), 0.45 + 1.1 * fract(h * 73.0)), o = f - (float2(fract(h * 11.0), fract(h * 17.0)) - 0.5) * (float2(5.0, 3.8) - 2.0 * hs); float d = max(abs(o.x) - hs.x, abs(o.y) - hs.y) + (mid.y - 0.5) * 0.06;
-            float in_ = 1.0 - smoothstep(-px, px, d), rim = (1.0 - smoothstep(0.0, 0.025 + px, abs(d))) * saturate(0.03 / px); alb *= mix(1.0, h > 0.88 ? 0.76 : 1.2, in_) * (1.0 - 0.3 * rim); rough = mix(rough, 0.86, in_); }
+            float in_ = 1.0 - smoothstep(-px, px, d), rim = (1.0 - smoothstep(0.0, 0.025 + px, abs(d))) * saturate(0.03 / px); alb *= mix(1.0, h > 0.88 ? 0.86 : 1.13, in_) * (1.0 - 0.3 * rim); rough = mix(rough, 0.86, in_); }
         float s = far.x * 0.6 + mid.z * 0.4, w = clamp(px * 0.5, 0.01, 0.2), open = saturate((s - 0.77) / w + 0.5);    // where the asphalt has gone, the old setts look out
         if (open > 0.0) {
             float4 g = texA.sample(sRep, wp * 0.5, SETT, gradient2d(dp1.xz * 0.5, dp2.xz * 0.5)), gn = texN.sample(sRep, wp * 0.5, SETT, gradient2d(dp1.xz * 0.5, dp2.xz * 0.5));
@@ -198,12 +198,13 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
         // the corners say how high up the wall we are: 0 at the ground, 1 under the roof; things that are not walls have no say in it
         float up = (in.color.a * 255.0 - 128.0) / 125.0, low = 0.0, top = 0.0; if (in.color.a < 0.99) { low = saturate(1.0 - up / 0.24); top = saturate((up - 0.68) / 0.28); }
         float3 w = texA.sample(sRep, uv * float2(0.5, 0.055) + float2(0.0, floor(in.wpos.y * 0.2) * 0.31), WEAR).rgb; float4 chip = texA.sample(sRep, uv * 0.61, WEAR);
-        if (layer == PLASTER) {
-            alb = mix(alb, float3(luma(alb)) * 1.12 + 0.02, 0.3 * far.z * (1.0 - low)); alb *= 0.92 + 0.16 * far.w; alb *= 1.0 - 0.5 * a.a * smoothstep(0.4, 0.7, far.y);
-            float s = far.x * 0.42 + mid.x * 0.3 + chip.b * 0.28, cut = 0.85 - 0.17 * low - 0.06 * top, aa = clamp(px * 0.7, 0.006, 0.12), gone = saturate((s - cut) / aa + 0.5), deep = saturate((s - cut - 0.05) / aa + 0.5);
+        if (layer == PLASTER) { alb = mix(alb, float3(luma(alb)) * 1.12 + 0.02, 0.3 * far.z * (1.0 - low)); alb *= 0.92 + 0.16 * far.w; alb *= 1.0 - 0.5 * a.a * smoothstep(0.4, 0.7, far.y); }
+        if (layer == PLASTER || (layer == RENDER && in.color.a < 0.99)) {    // paint comes off down to the render, render was never finished or has let go of the bricks
+            bool raw = layer == RENDER; float s = far.x * 0.42 + mid.x * 0.3 + chip.b * 0.28, cut = raw ? 0.7 - 0.08 * low : 0.85 - 0.17 * low - 0.06 * top, step_ = raw ? 0.0 : 0.05;
+            float aa = clamp(px * 0.7, 0.006, 0.12), gone = saturate((s - cut) / aa + 0.5), deep = saturate((s - cut - step_) / aa + 0.5);
             if (gone > 0.0) {
                 float4 r = texA.sample(sRep, uv, RENDER, gradient2d(du1, du2)), rn = texN.sample(sRep, uv, RENDER, gradient2d(du1, du2)), b = texA.sample(sRep, uv, BRICK, gradient2d(du1, du2)), bn = texN.sample(sRep, uv, BRICK, gradient2d(du1, du2));
-                float lip = saturate(1.0 - (s - cut) / 0.02), lip2 = saturate(1.0 - (s - cut - 0.05) / 0.03);
+                float lip = saturate(1.0 - (s - cut) / 0.02), lip2 = saturate(1.0 - (s - cut - step_) / 0.03);
                 float3 u = mix(r.rgb * (1.0 - 0.3 * lip), b.rgb * (1.0 - 0.4 * lip2), deep); alb = mix(alb, u, gone); t = mix(t, mix(rn.xy, bn.xy, deep) * 2.0 - 1.0, gone); rough = mix(rough, 0.93, gone);
             }
         }

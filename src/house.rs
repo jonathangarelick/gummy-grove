@@ -12,7 +12,7 @@ pub const BRICK: Mat = mat(L_BRICK, 0xffffff, 0.0, 0.0);
 pub const RENDER: Mat = mat(L_RENDER, 0xf2eee6, 0.0, 0.0);
 pub const CORR: Mat = mat(L_CORR, 0xffffff, 0.0, 0.5);
 pub const CRATE: Mat = mat(L_WOOD, 0xd9b27a, 0.0, 0.0);
-pub const WOODP: Mat = mat(L_WOOD, 0xa98868, 0.0, 0.0);
+pub const WOODP: Mat = mat(L_WOOD, 0xc8ab8c, 0.0, 0.0);
 pub const SAND: Mat = mat(L_SAND, 0xf4e4c6, 0.0, 0.0).tile(0.4);
 pub const RUST: Mat = mat(L_RUST, 0xffffff, 0.0, 0.4);
 pub const GREY: Mat = mat(L_METAL, 0x8a8d92, 0.5, 0.6);
@@ -36,6 +36,8 @@ pub const BARK: Mat = mat(L_BARK, 0x8a7762, 0.0, 0.0);
 pub const PVC: Mat = mat(L_FLAT, 0xcfcabd, 0.45, 0.0);
 /// Sweets left in the sun: mint, custard, guava, bubble gum, cream, violet, caramel.
 pub const PL: [u32; 12] = [0x6fa8a0, 0xdcb873, 0xc98a78, 0x7fa3bd, 0xa9c8b0, 0xb9775a, 0xe3d9c4, 0xa99bb8, 0xd9a3ae, 0x9cb083, 0xe8cf92, 0x8fbcc2];
+/// Every lorry load of bricks comes from another kiln.
+const CLAY: [u32; 5] = [0xffffff, 0xf4e6de, 0xfff0da, 0xe6dcd8, 0xfae0d2];
 pub const DOORS: [u32; 5] = [0x3d6f9c, 0x4d7a52, 0x8a4a32, 0x6b6f76, 0xd8d2c4];
 pub const CARS: [u32; 6] = [0xd8d2c4, 0x9c2b22, 0x2d5c8a, 0xc9b06a, 0x3a3d40, 0x5a2a16];
 pub fn cloth(hex: u32) -> Mat { mat(L_FABRIC, hex, 0.0, 0.0) }
@@ -156,7 +158,7 @@ fn window(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32, bars: bo
         }
         Pane::Tilting => {
             // small panes in an iron frame, all worked by one lever
-            let iron = mat(L_IRON, if white { 0xc9c6bc } else { tone }, 0.0, 0.0); let rows = (h / 0.27).round().max(2.0); let out = if r.chance(0.6) { r.r(0.05, 0.1) } else { 0.0 }; let glass = mat(L_FLAT, 0x93a5a6, 0.16, 0.0).night(lit * 0.7);
+            let iron = mat(L_IRON, if white { 0xc9c6bc } else { tone }, 0.0, 0.0); let rows = (h / 0.27).round().max(2.0); let out = if r.chance(0.6) { r.r(0.025, 0.055) } else { 0.0 }; let glass = mat(L_FLAT, 0x93a5a6, 0.16, 0.0).night(lit * 0.7);
             rim(k, iron, o.x0, o.x1, o.y0, o.y1, 0.04, -dp + 0.07); k.rect_xy(iron, cx - 0.018, cx + 0.018, o.y0, o.y1, -dp + 0.074);
             for n in 0..rows as i32 {
                 let (a, b) = (o.y0 + 0.04 + (h - 0.08) * n as f32 / rows, o.y0 + 0.04 + (h - 0.08) * (n + 1) as f32 / rows); if n > 0 { k.rect_xy(iron, o.x0 + 0.04, o.x1 - 0.04, a - 0.012, a + 0.012, -dp + 0.072); }
@@ -176,8 +178,8 @@ fn window(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32, bars: bo
         Pane::Boarded => for n in 0..3 { k.bxr(CRATE.shade(r.r(0.6, 0.9)), w + 0.14, r.r(0.14, 0.2), 0.025, cx, o.y0 + h * (0.2 + n as f32 * 0.3) + r.r(-0.03, 0.03), 0.015 + n as f32 * 0.004, 0.0, 0.0, r.r(-0.09, 0.09)); },
     }
     if bars && matches!(kind, Pane::Sliding | Pane::Tilting) || bars && kind == Pane::Shutters && flaps(house, o) > 0.0 {
-        let n = (w / 0.15) as i32; for b in 1..n { let x = o.x0 + w * b as f32 / n as f32; k.rect_xy(BARS, x - 0.009, x + 0.009, o.y0, o.y1, -0.05); }
-        for t in [0.12, 0.5, 0.88] { k.rect_xy(BARS, o.x0, o.x1, o.y0 + h * t - 0.012, o.y0 + h * t + 0.012, -0.045); }
+        let n = (w / 0.15) as i32; for b in 1..n { let x = o.x0 + w * b as f32 / n as f32; k.rect_xy(BARS, x - 0.009, x + 0.009, o.y0, o.y1, -0.03); }
+        for t in [0.12, 0.5, 0.88] { k.rect_xy(BARS, o.x0, o.x1, o.y0 + h * t - 0.012, o.y0 + h * t + 0.012, -0.025); }
     }
     ledge(k, SLAB, o.x0 - 0.05, o.x1 + 0.05, o.y0 - 0.06, o.y0, 0.07);
 }
@@ -223,6 +225,7 @@ const SWEETS: [u32; 8] = [0xd9463c, 0xf0b63a, 0x4aa86a, 0x3f86c4, 0xe37da8, 0xf1
 
 /// A wall in the local XY plane facing +Z with openings cut into it, all recessed. Far from any street the frames are left out.
 pub fn wall(k: &mut Kit, rng: &mut Rng, mt: Mat, band: Option<(Mat, f32)>, x0: f32, x1: f32, y0: f32, y1: f32, ops: &[Opening], bars: bool, near: bool, st: Stand) {
+    let mut own = Rng(st.house.wrapping_mul(31) ^ 0x3c); let mt = if mt.layer == L_BRICK { mt.tint(own.pick(&CLAY)) } else { mt };
     // how far up a point is, for the damp from below and the streaks from above
     let head = if st.roof { 0.96 } else { 0.74 };
     let up = |x: f32, y: f32| match st.ground { Some((a, b)) => { let g = a + (b - a) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0); (y - g) / (y1 - g).max(0.6) * head } None => 0.3 + (y - y0) / (y1 - y0) * (head - 0.3) };
@@ -233,14 +236,14 @@ pub fn wall(k: &mut Kit, rng: &mut Rng, mt: Mat, band: Option<(Mat, f32)>, x0: f
     xs.sort_by(|a, b| a.total_cmp(b)); ys.sort_by(|a, b| a.total_cmp(b));
     for xi in 0..xs.len() - 1 {
         let (xa, xb) = (xs[xi], xs[xi + 1]); let cx = (xa + xb) * 0.5; if xb - xa < 1e-4 || xa < x0 - 1e-4 || xb > x1 + 1e-4 { continue; }
-        if posts[0].is_some_and(|x| cx < x) || posts[1].is_some_and(|x| cx > x) { skin(k, RENDER.shade(0.9), [v3(xa, y0, 0.0), v3(xb, y0, 0.0), v3(xb, y1, 0.0), v3(xa, y1, 0.0)], false); continue; }
+        if posts[0].is_some_and(|x| cx < x) || posts[1].is_some_and(|x| cx > x) { skin(k, CONC.shade(0.94), [v3(xa, y0, 0.0), v3(xb, y0, 0.0), v3(xb, y1, 0.0), v3(xa, y1, 0.0)], false); continue; }
         for yi in 0..ys.len() - 1 {
             let (ya, yb) = (ys[yi], ys[yi + 1]); let cy = (ya + yb) * 0.5; if yb - ya < 1e-4 || ya < y0 - 1e-4 || yb > y1 + 1e-4 { continue; }
             if ops.iter().any(|o| cx > o.x0 && cx < o.x1 && cy > o.y0 && cy < o.y1) { continue; }
             skin(k, match band { Some((b, by)) if cy < by => b, _ => mt }, [v3(xa, ya, 0.0), v3(xb, ya, 0.0), v3(xb, yb, 0.0), v3(xa, yb, 0.0)], false);
         }
     }
-    let (bare, mut own) = (mt.layer != L_PLASTER, Rng(st.house.wrapping_mul(31) ^ 0x3c)); let trim = (!bare && own.chance(0.45)).then(|| if own.chance(0.6) { paint(0xe6dfd0) } else { paint(own.pick(&PL)).shade(0.9) });
+    let bare = mt.layer != L_PLASTER; let trim = (!bare && own.chance(0.45)).then(|| if own.chance(0.6) { paint(0xe6dfd0) } else { paint(own.pick(&PL)).shade(0.9) });
     for o in ops {
         if o.kind == Op::Gap { continue; }
         let dp = match o.kind { Op::Window => 0.17, Op::Door => 0.11, Op::Shop => 0.14, _ => 0.2 }; let (a, b, c, d) = (o.x0, o.x1, o.y0, o.y1); let jamb = mt.shade(0.86);

@@ -396,7 +396,7 @@ impl Town {
     fn raise(&self, li: usize, at: &Atlas, rng: &mut Rng, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<Solid>, fronts: &mut Vec<Front>, roofs: &mut Vec<Roof>) {
         let l = &self.lots[li]; let top = l.storeys.len() - 1;
         let _ = (at, &dk);
-        let raw = rng.f(); let first = if raw < 0.4 { BRICK } else if raw < 0.55 { CONC } else { paint(rng.pick(&PL)) }; let rest = if rng.chance(0.5) { first } else if rng.chance(0.65) { BRICK } else { paint(rng.pick(&PL)) };
+        let raw = rng.f(); let first = if raw < 0.4 { BRICK } else if raw < 0.55 { RENDER } else { paint(rng.pick(&PL)) }; let rest = if rng.chance(0.5) { first } else if rng.chance(0.65) { BRICK } else { paint(rng.pick(&PL)) };
         let skirt = if raw >= 0.55 && rng.chance(0.4) { Some(paint(rng.pick(&PL)).shade(0.75)) } else { None }; let (bars, want) = (rng.chance(0.6), rng.below(6));
         let mut doors = 0;
         // what you bump into: one block per cell for every run of storeys with the same outline
