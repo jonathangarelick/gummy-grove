@@ -91,7 +91,7 @@ static float3 sky(float3 d, constant Globals& G, bool disc) {
     if (moon > 0.0) {   // stars: each sits somewhere in its own little square and has its own size and tint
         float2 sp = d.xz / (d.y + 0.5) * 95.0, id = floor(sp); float h = hash21(id + 3.1), big = smoothstep(0.93, 1.0, h);
         float2 off = float2(hash21(id + 17.7), hash21(id + 41.3)) * 0.6 + 0.2; float r = length(sp - id - off);
-        c += moon * step(0.93, h) * (0.12 + big * big * 2.4) * smoothstep(0.10 + 0.12 * big, 0.0, r) * mix(float3(1.0, 0.9, 0.78), float3(0.78, 0.88, 1.0), hash21(id + 9.2)) * saturate(d.y * 5.0) * 0.5;
+        c += moon * step(0.93, h) * (0.12 + big * big * 2.4) * (1.0 - smoothstep(0.0, 0.10 + 0.12 * big, r)) * mix(float3(1.0, 0.9, 0.78), float3(0.78, 0.88, 1.0), hash21(id + 9.2)) * saturate(d.y * 5.0) * 0.5;
     }
     float2 uv = d.xz / (d.y + 0.24) * 1.7 + G.camPos.w * float2(0.007, 0.003);
     float n = puff(uv), cut = 0.86 - G.skyTop.w * 0.56, thick = saturate((n - cut) * 3.4);
@@ -106,7 +106,7 @@ static float3 sky(float3 d, constant Globals& G, bool disc) {
         if (moon > 0.0 && sd > 0.999) {   // the moon, with its seas
             float3 t = normalize(cross(float3(0, 1, 0), G.sunDir.xyz)), b = cross(G.sunDir.xyz, t); float2 q = float2(dot(d, t), dot(d, b)) / 0.038;
             float r = length(q), seas = fbm(q * 2.2 + 4.0) * 0.7 + fbm(q * 6.0) * 0.3;
-            c = mix(c, float3(1.0, 0.97, 0.88) * (0.75 + 0.55 * smoothstep(0.62, 0.38, seas)) * (1.0 - 0.25 * r * r), moon * smoothstep(1.0, 0.95, r) * (1.0 - cl * 0.85));
+            c = mix(c, float3(1.0, 0.97, 0.88) * (1.3 - 0.55 * smoothstep(0.38, 0.62, seas)) * (1.0 - 0.25 * r * r), moon * (1.0 - smoothstep(0.95, 1.0, r)) * (1.0 - cl * 0.85));
         }
     }
     return c;
@@ -380,7 +380,8 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
     float3 env = irr;
     if (rough < 0.72) {
         float3 R = reflect(rd, N); float4 r = airOn(air, at, R, G), far = airFar(air, at, R, r.a, G); r.rgb += far.rgb * (G.air.x - near);
-        env = mix(mirrored(mix(sky(R, G, false), softSky(R, G), saturate(rough * 2.5 - 0.5)), R, r.rgb, far.a, G), r.rgb, saturate(rough * 2.0 - 0.44));
+        float3 above = softSky(R, G); if (rough < 0.55) above = mix(sky(R, G, false), above, saturate(rough * 2.5 - 0.375));
+        env = mix(mirrored(above, R, r.rgb, far.a, G), r.rgb, saturate(rough * 2.0 - 0.44));
     }
     float3 Fe = f0 + (max(float3(1.0 - rough), f0) - f0) * pow(1.0 - saturate(dot(N, V)), 5.0);
     col += env * Fe * ao;
@@ -532,7 +533,8 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     for (int i = 0; i < 6; i++) { float a = ang + float(i) * 1.0472; behind += scene.sample(sLin, clamp(suv + float2(cos(a), sin(a)) * asp * br * ((i & 1) == 0 ? 1.0 : 0.55), float2(0.002), float2(0.998))).rgb * 0.125; }
     float3 Tv = exp(-ext * ti * dens);
     float edge = pow(1.0 - NoV, 2.5);
-    float3 body = (scat + (deep * mix(irr, through, 0.4) * 0.8 + base * local) * strength * occ + base * through * (0.16 + 0.22 * exp(-ti * dens * 1.5))) * cloud + behind * Tv + base * (irr * 0.4 + sun * 0.05) * edge;
+    through += float3(luma(through)) * 0.3 + 0.02 / G.misc.z;              // jelly gathers light from everywhere, so it is never quite dark inside
+    float3 body = (scat + (deep * mix(irr, through, 0.5) * 1.15 + base * local) * strength * occ + base * through * (0.26 + 0.34 * exp(-ti * dens * 1.5))) * cloud + behind * Tv + base * (irr * 0.5 + sun * 0.05) * edge;
     // the skin: a soft waxy sheen with a small wet glint on top, not a mirror
     float3 R = reflect(rdw, N);
     float4 r = airOn(air, at, R, G); float3 refl = mirrored(softSky(R, G) * 0.7, R, r.rgb, airFar(air, at, R, r.a, G).a, G);

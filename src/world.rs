@@ -46,31 +46,31 @@ pub struct Palette {
     pub top: Vec3, pub mid: Vec3, pub far: Vec3, pub bot: Vec3, // the sky overhead, at the horizon toward the sun, at the horizon away from it, and below
     pub shade: Vec3, pub clouds: f32, pub haze: f32,            // the dark side of the clouds, how many there are, and how thick the air is
     pub sun_color: Vec3, pub sun_i: f32, pub sun_dir: Vec3, pub sun_size: f32, pub glow: f32, // the moon, after dark
-    pub exposure: f32, pub night: f32, pub bloom: f32, pub water: Vec3, pub uw: Vec3,
+    pub fill: f32, pub exposure: f32, pub night: f32, pub bloom: f32, pub water: Vec3, pub uw: Vec3, // `fill`: how much kinder than nature to be to the shade
     pub cool: Vec3, pub warm: Vec3, pub sat: f32,               // the grade: a tint for shadows, one for highlights, and how colourful it all is
 }
 pub fn palette(name: &str) -> Palette {
     let d = |x: f32, y: f32, z: f32| Vec3::new(x, y, z).normalize(); let v = Vec3::new;
     match name {
         "sunset" => Palette {
-            top: lin(0x3b5698), mid: lin(0xffa968), far: lin(0xb99ac0), bot: lin(0x7d6a68), shade: lin(0x8f7f9e), clouds: 0.5, haze: 0.0028,
+            top: lin(0x3a5fa0), mid: lin(0xffab68), far: lin(0xc2a0bc), bot: lin(0x7d6a68), shade: lin(0x8f7f9e), clouds: 0.5, haze: 0.0028,
             sun_color: v(1.0, 0.58, 0.28), sun_i: 7.6, sun_dir: d(-62.0, 30.0, 48.0), sun_size: 0.03, glow: 0.5,
-            exposure: 1.25, night: 0.45, bloom: 0.5, water: lin(0x2f5058), uw: lin(0x3a4a4a), cool: v(0.93, 0.97, 1.12), warm: v(1.05, 1.0, 0.93), sat: 1.0,
+            fill: 1.5, exposure: 1.25, night: 0.45, bloom: 0.5, water: lin(0x2f5058), uw: lin(0x3a4a4a), cool: v(0.93, 0.97, 1.12), warm: v(1.05, 1.0, 0.93), sat: 1.0,
         },
         "overcast" => Palette {
             top: lin(0x8a98a8), mid: lin(0xc9cfd2), far: lin(0xb4bcc4), bot: lin(0x8a8f92), shade: lin(0x909ca8), clouds: 0.95, haze: 0.0042,
-            sun_color: v(1.0, 0.96, 0.88), sun_i: 1.9, sun_dir: d(-30.0, 80.0, 40.0), sun_size: 0.14, glow: 0.2,
-            exposure: 1.1, night: 0.3, bloom: 0.35, water: lin(0x35545a), uw: lin(0x2c4444), cool: v(0.97, 1.0, 1.05), warm: v(1.03, 1.0, 0.95), sat: 1.06,
+            sun_color: v(1.0, 0.95, 0.85), sun_i: 2.5, sun_dir: d(-30.0, 80.0, 40.0), sun_size: 0.14, glow: 0.2,
+            fill: 1.2, exposure: 1.1, night: 0.3, bloom: 0.35, water: lin(0x35545a), uw: lin(0x2c4444), cool: v(0.95, 1.0, 1.06), warm: v(1.04, 1.0, 0.94), sat: 1.16,
         },
         "night" => Palette {
             top: lin(0x101f48), mid: lin(0x44598c), far: lin(0x2c3e6c), bot: lin(0x181f34), shade: lin(0x232f50), clouds: 0.35, haze: 0.0035,
             sun_color: v(0.6, 0.74, 1.0), sun_i: 0.85, sun_dir: d(-42.0, 52.0, -68.0), sun_size: 0.03, glow: 0.5,
-            exposure: 2.2, night: 1.0, bloom: 0.8, water: lin(0x0e2a38), uw: lin(0x061418), cool: v(0.9, 0.98, 1.14), warm: v(1.04, 1.0, 0.94), sat: 1.0,
+            fill: 1.3, exposure: 2.2, night: 1.0, bloom: 0.8, water: lin(0x0e2a38), uw: lin(0x061418), cool: v(0.9, 0.98, 1.14), warm: v(1.04, 1.0, 0.94), sat: 1.0,
         },
         _ => Palette {
             top: lin(0x2f74cf), mid: lin(0xcfe0ec), far: lin(0xa9cbe8), bot: lin(0x8f9aa0), shade: lin(0x9db4cc), clouds: 0.42, haze: 0.0017,
             sun_color: v(1.0, 0.9, 0.72), sun_i: 6.6, sun_dir: d(42.0, 56.0, 38.0), sun_size: 0.02, glow: 0.35,
-            exposure: 1.0, night: 0.0, bloom: 0.28, water: lin(0x1f6a70), uw: lin(0x1c5a5e), cool: v(0.96, 1.0, 1.06), warm: v(1.02, 1.0, 0.97), sat: 1.0,
+            fill: 1.15, exposure: 1.0, night: 0.0, bloom: 0.28, water: lin(0x1f6a70), uw: lin(0x1c5a5e), cool: v(0.96, 1.0, 1.06), warm: v(1.02, 1.0, 0.97), sat: 1.0,
         },
     }
 }

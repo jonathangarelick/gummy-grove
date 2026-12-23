@@ -42,7 +42,7 @@ fn lean(z: f32) -> f32 { if z > 0.0 { (12.0 * (1.0 - z / 63.0)).max(0.0) } else 
 
 /// Share `0..n` out among the processor's cores, `step` at a time, and put the pieces back together in order.
 fn spread<T: Send>(n: usize, step: usize, f: impl Fn(Range<usize>) -> Vec<T> + Sync) -> Vec<T> {
-    let (next, cores) = (AtomicUsize::new(0), std::thread::available_parallelism().map_or(4, |c| c.get()).clamp(2, 12));
+    let (next, cores) = (AtomicUsize::new(0), std::thread::available_parallelism().map_or(4, |c| c.get() - c.get() / 8).clamp(2, 12)); // leave one for the game
     let mut parts: Vec<(usize, Vec<T>)> = std::thread::scope(|s| {
         let hs: Vec<_> = (0..cores).map(|_| s.spawn(|| { let mut mine = Vec::new(); loop { let a = next.fetch_add(step, Relaxed); if a >= n { return mine; } mine.push((a, f(a..(a + step).min(n)))); } })).collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
@@ -294,7 +294,7 @@ impl Baked {
 pub fn bright(c: &Cube) -> f32 { c.iter().map(|v| v.xyz().dot(Vec3::new(0.2126, 0.7152, 0.0722))).sum::<f32>() / 6.0 }
 pub fn half(v: f32) -> u16 {
     let b = v.clamp(-65000.0, 65000.0).to_bits(); let (s, e, m) = ((b >> 16 & 0x8000) as u16, (b >> 23 & 255) as i32 - 112, b >> 13 & 1023);
-    if e <= 0 { s } else { s | (((e as u32) << 10 | m) + (b >> 12 & 1)) as u16 }
+    if e <= 0 { s | (v.abs() * 16_777_216.0 + 0.5) as u16 } else { s | (((e as u32) << 10 | m) + (b >> 12 & 1)) as u16 }
 }
 /// Direction `i` of `n` spread evenly over a ball.
 fn ray(i: usize, n: usize) -> Vec3 { let (y, a) = (1.0 - (2 * i + 1) as f32 / n as f32, i as f32 * 2.399_963); let r = (1.0 - y * y).sqrt(); Vec3::new(r * a.cos(), y, r * a.sin()) }
@@ -302,7 +302,7 @@ fn ray(i: usize, n: usize) -> Vec3 { let (y, a) = (1.0 - (2 * i + 1) as f32 / n 
 pub fn field(p: &Palette) -> Cube {
     let up = (0..1024).map(|i| ray(i, 1024)).filter(|d| d.y > 0.0).map(|d| sky(p, d) * d.y).sum::<Vec3>() / 256.0; let ground = Vec3::new(0.24, 0.21, 0.17) * (p.sun_color * p.sun_i * p.sun_dir.y / PI + up); let mut c = DARK;
     for d in (0..1024).map(|i| ray(i, 1024)) { let e = if d.y > 0.0 { sky(p, d).extend(1.0) } else { ground.extend(0.0) }; for f in 0..6 { c[f] += e * (d.dot(SIDES[f]).max(0.0) / 256.0); } }
-    c
+    c.map(|e| (e.xyz() * p.fill).extend(e.w))
 }
 /// Rays to look around with, turned at random, and what it takes to average over each side.
 struct Fan { d: [Vec3; RAYS], norm: [f32; 6] }
@@ -364,7 +364,7 @@ pub fn bake(s: &Scene, l: &Light, stop: &(dyn Fn() -> bool + Sync)) -> Option<Ba
         let (side, z) = (z / BLOCK, z % BLOCK); let (main, lamp, open) = (&main, &lamp, &open); let f = side % 6;
         (0..PLANE).map(move |c| {
             let (x, y) = (c % N[0], c / N[0]); let at = if z < N[2] { z * PLANE + c } else if x < s.rooms.len() * ROOM[0] && y < ROOM[1] { BIG + x / ROOM[0] * SMALL + ((z - N[2]) * ROOM[1] + y) * ROOM[0] + x % ROOM[0] } else { return [0; 4] };
-            let (m, w) = (main[at][f], if open[at] { 1.0 } else { GUESS }); (if side < 6 { m.xyz().extend(1.0) } else { lamp[at][f].xyz().extend(m.w) } * w).to_array().map(half)
+            let (m, w) = (main[at][f], if open[at] { 1.0 } else { GUESS }); (if side < 6 { (m.xyz() * pal.fill).extend(1.0) } else { lamp[at][f].xyz().extend(m.w) } * w).to_array().map(half)
         })
     }).collect());
     let glare = main.iter().zip(&lamp).map(|(a, b)| bright(a) + bright(b)).collect();
