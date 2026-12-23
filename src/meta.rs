@@ -179,10 +179,10 @@ static ROLL_CALL: Plan = Plan {
         name("STEVE", Grunt, 8, "YO."), name("PIP", Knife, 1, "ME! ME!"), Name { name: "GARY", kind: None, slot: 4, answer: "" }, name("DEREK", Rifle, 3, "SORRY! HERE!"), name("MR. SQUISH", Grunt, 7, "INDEED."),
     ] }),
     steps: &[
-        Step { act: Do::Reach, at: (13.5, 50.5), roof: false, r: 4.0, label: "Get off the waterfront", radio: &["Welcome to the Grove, Agent. Nobody knows you are here. I would like to keep it that way.", "Your carbine is quiet. The bears are not. Right-click to aim, pop him before he finishes his sentence, and nobody else will ever know."] },
+        Step { act: Do::Reach, at: (13.5, 50.5), roof: false, r: 4.0, label: "Get off the waterfront", radio: &["Nobody knows you are here, Agent. If one spots you, pop him before he finishes his sentence.", "Your carbine is quiet. The bears are not. Right-click to aim. Welcome to the Grove, by the way."] },
         Step { act: Do::Reach, at: (8.5, 37.5), roof: false, r: 4.0, label: "Go up the hill", radio: &["Something is going on at the football pitch. Up the steps. Hold C to crouch, they see you from half as far."] },
-        Step { act: Do::Reach, at: (7.1, 29.6), roof: true, r: 4.5, label: "Get on a roof above the pitch", radio: &["The pitch is right behind those houses. Get up on a roof. Run at a wall and jump, and you will climb it."] },
-        Step { act: Do::Roll, at: (9.2, 23.0), roof: false, r: 0.0, label: "Pop them after they answer", radio: &["It's a roll call. He never looks up from that list. Wait for a bear to answer, then pop him. Nobody will miss him."] },
+        Step { act: Do::Reach, at: (7.1, 29.6), roof: true, r: 4.5, label: "Get on a roof above the pitch", radio: &["Leave the ones on the pitch alone for now. Get up on a roof first: run at a wall and jump."] },
+        Step { act: Do::Roll, at: (9.2, 23.0), roof: false, r: 0.0, label: "Pop them after they answer", radio: &["A roll call. Wait for a bear to answer, then pop him. Nobody will miss him until the list is through."] },
         Step { act: Do::Take, at: (9.2, 21.2), roof: false, r: 0.0, label: "Take the list", radio: &["Saturday. Something is happening on Saturday. Get me that list."] },
         Step { act: Do::Wait(14.0, 48.0), at: (30.5, 56.0), roof: false, r: 0.0, label: "Walk away. Casually.", radio: &["\"Everyone hides. Lights off. Then we all jump out.\" Agent, that is an ambush.", "\"Do not tell Gary.\" Who is Gary?"] },
         Step { act: Do::Flee, at: (30.5, 56.0), roof: false, r: 5.0, label: "Back to the water", radio: &["They have found an empty pitch and a lot of jelly. Back to the water, Agent. Hold Shift and run."] },

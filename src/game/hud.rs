@@ -255,7 +255,7 @@ impl Game {
         }
         // pick-up prompt
         if let (Some(name), true) = (self.loot_name(), playing) {
-            let t = if name == "the list" { "Take the list".to_string() } else { format!("Pick up {name}{}", if self.step().is_some() && !self.hunted() { " · loud" } else { "" }) };
+            let t = if name == "the list" { "Take the list".to_string() } else { format!("Pick up {name}{}", if self.sneaking() { " · loud" } else { "" }) };
             let tw = ui.text_w(&t, 15.0);
             let (px, py) = (cx - (tw + 54.0) / 2.0, h * 0.635);
             ui.panel(px, py, tw + 54.0, 36.0, 10.0);

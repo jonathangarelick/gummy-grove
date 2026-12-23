@@ -190,7 +190,7 @@ pub struct Run {
     pub mission: Option<&'static Mission>, typ: RunType, waves: &'static [Mix], mix: Mix, cap: usize, target: Kind, pub count: u32, pub label: &'static str,
     pub wave_i: i32, pub queue: Vec<Kind>, spawn_t: f32, break_t: f32, pub timer: f32, pub killed: u32, spawned: u32, target_t: f32,
     pub candy: u32, pub xp: u32, pub level_ups: u32, pub done: bool, end_t: f32, wind: bool, seen: HashSet<Kind>, pub t: f32,
-    pub plan: Option<&'static Plan>, pub step: usize, goals: Vec<Vec3>, hold: f32, save: Option<Save>, pub roll: Roll, pub alarm: bool, pub list: bool, first: u32, talk: Vec<(usize, f32)>, // missions played in steps
+    pub plan: Option<&'static Plan>, pub step: usize, goals: Vec<Vec3>, hold: f32, save: Option<Save>, pub roll: Roll, pub alarm: bool, pub list: bool, first: u32, talk: Vec<(usize, f32)>, tries: u32, // missions played in steps
 }
 pub struct Results { pub win: bool, pub mission: Option<&'static Mission>, pub score: u32, pub wave: u32, pub stats: Stats, pub candy: u32, pub xp: u32, pub stars: u32, pub bonus: Vec<(String, bool)>, pub unlock: Option<&'static str>, pub level_ups: u32, pub new_best: bool, pub age: f32 }
 pub struct Player { pub pos: Vec3, pub vel: Vec3, pub yaw: f32, pub pitch: f32, pub hp: f32, pub armor: f32, pub h: f32, pub on_ground: bool, pub crouch: bool, pub iframes: f32, pub sugar: f32, pub rush: f32, pub dash: f32 }
@@ -774,7 +774,7 @@ impl Game {
     }
     pub fn hurt(&mut self, dmg: f32, sx: f32, sz: f32) {
         if self.state != State::Playing || self.player.iframes > 0.0 || self.intro.is_some() || self.run.as_ref().is_some_and(|r| r.done) { return; }
-        let mut d = dmg * if self.player.rush > 0.0 { 0.5 } else { 1.0 };
+        let mut d = dmg * if self.player.rush > 0.0 { 0.5 } else { 1.0 } * (1.0 - 0.1 * self.run.as_ref().map_or(0, |r| r.tries.min(5)) as f32); // a little gentler each time you had to start again
         if self.player.armor > 0.0 { let a = self.player.armor.min(d * 0.7); self.player.armor -= a; d -= a; }
         self.player.hp -= d; self.player.iframes = 0.12;
         self.hurt_flash = (self.hurt_flash + 0.35 + dmg / 40.0).min(1.0); self.trauma = (self.trauma + 0.25 + dmg / 60.0).min(1.0); self.kick_pitch += rr(-0.02, 0.02);
@@ -846,7 +846,7 @@ impl Game {
             None => (RunType::Arcade, &[], &[], 14, Kind::Grunt, 0, "", 0.0),
         };
         self.run = Some(Run { mission: m, typ, waves, mix, cap, target, count, label, wave_i: -1, queue: Vec::new(), spawn_t: 2.5, break_t: 2.4, timer, killed: 0, spawned: 0, target_t: 3.5, candy: 0, xp: 0, level_ups: 0, done: false, end_t: 0.0, wind: false, seen: HashSet::new(), t: 0.0,
-            plan: None, step: 0, goals: Vec::new(), hold: 0.0, save: None, roll: Roll::default(), alarm: false, list: false, first: 0, talk: Vec::new() });
+            plan: None, step: 0, goals: Vec::new(), hold: 0.0, save: None, roll: Roll::default(), alarm: false, list: false, first: 0, talk: Vec::new(), tries: 0 });
         if let Some(Obj::Steps(p)) = m.map(|x| &x.obj) { self.garrison(p); }
         let sdv = match m { Some(x) => x.insert == Insert::Sdv, None => chance(0.5) };
         self.intro = Some(Intro { sdv, t: 0.0, dur: if sdv { 9.5 } else { 8.0 }, wet: false });
@@ -951,7 +951,7 @@ impl Game {
     }
     pub fn pause(&mut self) { if self.state != State::Playing { return; } self.state = State::Paused; self.screens = vec![Screen::Pause]; self.want_capture = false; self.audio.muffle(true); }
     pub fn resume(&mut self) { if self.state != State::Paused { return; } self.state = State::Playing; self.screens.clear(); self.want_capture = true; self.audio.muffle(self.player.rush > 0.0); }
-    pub fn skip_intro(&mut self) { if let Some(i) = self.intro.as_mut() { i.t = i.t.max(i.dur * 0.94); } }
+    pub fn skip_intro(&mut self) { if let Some(i) = self.intro.as_mut() { i.t = i.t.max(i.dur * 0.94); self.card.3 = self.card.3.min(1.5); } }
     pub fn in_intro(&self) -> bool { self.intro.is_some() }
 
     // ───────────────────────── player ─────────────────────────
@@ -974,10 +974,11 @@ impl Game {
             self.player.vel = Vec3::ZERO;
             if t >= 1.0 { self.player.pos.y = mn.to.y; self.player.on_ground = true; self.mantle = None; self.land_dip = -0.08; }
         } else {
+            let brisk = if self.sneaking() { 7.5 } else { 6.0 }; // while nobody is after you, C at a walk means crouch and only a sprint turns into a slide
             let p = &mut self.player;
             if inp.hit(KeyC) || inp.hit(ControlLeft) {
                 let sp = p.vel.x.hypot(p.vel.z);
-                if p.on_ground && self.slide_t <= 0.0 && sp > 6.0 && p.dash >= 1.0 { p.dash -= 1.0; self.slide_t = 0.9; let k = (sp + 3.5).max(12.5) / sp; p.vel.x *= k; p.vel.z *= k; p.iframes = p.iframes.max(0.28); self.audio.slide(); }
+                if p.on_ground && self.slide_t <= 0.0 && sp > brisk && p.dash >= 1.0 { p.dash -= 1.0; self.slide_t = 0.9; let k = (sp + 3.5).max(12.5) / sp; p.vel.x *= k; p.vel.z *= k; p.iframes = p.iframes.max(0.28); self.audio.slide(); }
             }
             p.dash = (p.dash + dt / 1.6).min(self.m.dash_max);
             if self.slide_t > 0.0 { // committed: friction bleeds the speed, you can only nudge the line

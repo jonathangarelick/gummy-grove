@@ -47,6 +47,8 @@ impl Game {
     }
     /// Is anybody after you?
     pub fn hunted(&self) -> bool { self.bears.iter().any(|b| b.awake) }
+    /// Nobody is, in a mission where that matters.
+    pub(super) fn sneaking(&self) -> bool { self.run.as_ref().is_some_and(|r| r.plan.is_some()) && !self.hunted() }
     /// Where the marker points: the next place, or the list, wherever it ended up.
     pub fn goal(&self) -> Option<Vec3> {
         let run = self.run.as_ref().filter(|r| !r.done)?; let s = run.plan?.steps.get(run.step)?;
@@ -82,7 +84,7 @@ impl Game {
     pub(super) fn step_text(&self) -> String {
         let (Some(s), (gone, all)) = (self.step(), self.parade()) else { return String::new() }; let n = self.bears.iter().filter(|b| b.awake).count();
         let how = if n > 0 { format!("{n} LOOKING FOR YOU") } else if s.act == Do::Roll { format!("{gone} OF {all}") } else if s.act == Do::Flee { "THEY ARE COMING".into() } else { "NOBODY KNOWS YOU ARE HERE".into() };
-        format!("{} · {how}", s.label.trim_end_matches('.').to_uppercase())
+        let label = if s.act == Do::Roll && self.run.as_ref().is_some_and(|r| r.alarm) { "Pop them all" } else { s.label }; format!("{} · {how}", label.trim_end_matches('.').to_uppercase())
     }
 
     // ───────────────────────── noticing you ─────────────────────────
@@ -172,7 +174,7 @@ impl Game {
             let (line, wait) = run.talk[k]; if line > t.say.len() { continue; }
             let who = t.who.map(|w| self.bears.iter().position(|b| b.id == run.first + w as u32 && !b.awake && b.tell < 0.0));
             let [Some(a), Some(b)] = who else { if line > 0 { run.talk[k].0 = usize::MAX; } continue }; // somebody interrupted them
-            if line == 0 && self.bears[a].pos.distance(self.player.pos) > 15.0 { continue; }
+            if line == 0 && self.bears[a].pos.distance(self.player.pos) > 45.0 { continue; } // early enough that you catch most of it on your way up
             if wait > 0.0 { run.talk[k].1 -= dt; continue; }
             run.talk[k] = (line + 1, 2.2);
             if line == t.say.len() { self.radio_q.push(t.radio); } else { self.speak(if line % 2 == 0 { a } else { b }, t.say[line]); }
@@ -215,7 +217,7 @@ impl Game {
         let Some(s) = self.run.as_ref().and_then(|r| r.save.clone()) else { return false };
         let steps = self.run.as_ref().and_then(|r| r.plan).map_or(&[][..], |p| p.steps);
         self.clear_all();
-        self.bears = s.bears; self.debris = s.list; self.guns = s.guns; self.gi = s.gi; self.score = s.score; self.combo = 0;
+        self.bears = s.bears; self.debris = s.list; self.guns = s.guns; for g in &mut self.guns { if g.loot.is_none() { g.ammo = g.clip; } } self.gi = s.gi; self.score = s.score; self.combo = 0;
         self.player.pos = s.pos; self.player.vel = Vec3::ZERO; self.player.yaw = s.yaw; self.player.pitch = 0.0; self.player.hp = self.m.max_hp; self.player.armor = 0.0; self.player.sugar = s.sugar; self.player.rush = 0.0; self.player.on_ground = true; self.player.iframes = 1.0;
         self.mantle = None; self.slide_t = 0.0; self.melee_t = 0.0; self.reload_t = 0.0; self.sw_t = 0.45; self.sw_to = None; self.trauma = 0.0; self.hurt_flash = 0.0; self.slow_t = 0.0; self.hitstop = 0.0; self.safe = s.pos; self.hp_ghost = 1.0;
         self.world.nav.seek_now(s.pos, false);
@@ -224,7 +226,7 @@ impl Game {
             if b.awake { b.pos = self.spawn_spot(b.kind); b.last = b.pos; b.spawn = 0.0; b.way = None; } else { b.seen = false; }
             self.bears[i] = b;
         }
-        if let Some(r) = self.run.as_mut() { r.step = s.step; r.hold = 0.0; r.alarm = s.alarm; r.talk = s.talk; r.roll = Roll::default(); r.list = s.got; r.spawned = 0; r.spawn_t = 1.5; }
+        if let Some(r) = self.run.as_mut() { r.step = s.step; r.hold = 0.0; r.alarm = s.alarm; r.talk = s.talk; r.roll = Roll::default(); r.list = s.got; r.spawned = 0; r.spawn_t = 1.5; r.tries += 1; }
         self.state = State::Playing; self.cut = true; self.note = 0.0; self.lead = None; self.show_card("One more time", steps[s.step].label, ""); self.audio.music(0.2); self.audio.muffle(false); self.muffled = false;
         true
     }
@@ -240,7 +242,8 @@ impl Game {
     /// Back into the bay the way you came.
     pub(super) fn update_outro(&mut self, rdt: f32) {
         let t = self.run.as_ref().map_or(1.0, |r| (1.0 - r.end_t / OUTRO).clamp(0.0, 1.0)); let p = &mut self.player;
-        let a = PI - p.yaw; p.yaw += a.sin().atan2(a.cos()) * (rdt * 3.5).min(1.0); p.pitch = damp(p.pitch, -0.04, 3.0, rdt);
+        let back = self.bears.iter().min_by(|a, b| a.pos.distance(p.pos).total_cmp(&b.pos.distance(p.pos))).filter(|_| t < 0.36).map_or(PI, |b| (p.pos.x - b.pos.x).atan2(p.pos.z - b.pos.z)); // one look back at whoever is shouting after you
+        let a = back - p.yaw; p.yaw += a.sin().atan2(a.cos()) * (rdt * 3.5).min(1.0); p.pitch = damp(p.pitch, -0.04, 3.0, rdt);
         let k = t * t * (1.6 - 0.6 * t); let z = lerp(p.pos.z, ARENA_R + 34.0, k); let gy = if z > ARENA_R { (-(z - ARENA_R) * 0.205).max(-3.2) } else { 0.0 };
         let was = self.cam_pos.y < WATER_Y; let sway = (self.clock * 0.9).sin();
         self.cam_pos = v3(lerp(p.pos.x, 0.0, k), gy + lerp(p.h, 0.5, (k * 2.2).min(1.0)), z); self.cam_rot = v3(p.pitch, p.yaw, sway * 0.03 * k); self.fov = damp(self.fov, 75.0, 4.0, rdt);
