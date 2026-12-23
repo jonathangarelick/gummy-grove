@@ -194,6 +194,9 @@ impl Audio {
     pub fn swap(&self) { self.noise(0.07, Band, 900.0, 2200.0, 0.2, 0.0, HERE, 1.5); self.tone(Tri, 500.0, 700.0, 0.05, 0.1, 0.06, HERE); }
     pub fn charge(&self, sp: Sp) { self.tone(Sine, 1500.0, 1500.0, 0.06, 0.16, 0.0, sp); }
     pub fn lock(&self, sp: Sp) { self.tone(Square, 2100.0, 2100.0, 0.05, 0.12, 0.0, sp); self.tone(Square, 2100.0, 2100.0, 0.05, 0.12, 0.09, sp); }
+    pub fn whistle(&self) { for (d, l) in [(0.0, 0.22), (0.3, 0.75)] { for k in 0..(l / 0.045) as u32 { let f = if k % 2 == 0 { 2350.0 } else { 2650.0 }; self.tone(Sine, f, f, 0.06, 0.16, d + k as f32 * 0.045, HERE); } self.noise(l, Band, 2500.0, 2500.0, 0.2, d, HERE, 5.0); } } // a referee's whistle, pea and all
+    pub fn tick(&self) { self.noise(0.05, High, 5200.0, 3600.0, 0.1, 0.0, HERE, 0.7); self.noise(0.09, High, 4200.0, 6200.0, 0.08, 0.07, HERE, 0.7); } // a pencil on a clipboard
+    pub fn next(&self) { self.tone(Tri, 660.0, 660.0, 0.09, 0.14, 0.0, HERE); self.tone(Tri, 990.0, 990.0, 0.16, 0.14, 0.09, HERE); }
     pub fn wave(&self) { for (i, f) in [220.0, 277.0, 330.0, 440.0].iter().enumerate() { self.tone(Saw, *f, *f, 0.5, 0.09, i as f32 * 0.09, HERE); } self.noise(0.6, Low, 300.0, 3000.0, 0.2, 0.0, HERE, 0.7); }
     pub fn clear(&self) { for (i, f) in [523.0, 659.0, 784.0, 1047.0, 1319.0].iter().enumerate() { self.tone(Tri, *f, *f, 0.3, 0.2, i as f32 * 0.08, HERE); } }
     pub fn rush_on(&self) { self.tone(Saw, 110.0, 880.0, 0.5, 0.2, 0.0, HERE); self.noise(0.6, Band, 300.0, 6000.0, 0.3, 0.0, HERE, 2.0); for (i, f) in [523.0, 659.0, 784.0, 1047.0].iter().enumerate() { self.tone(Square, *f, *f, 0.2, 0.08, 0.3 + i as f32 * 0.05, HERE); } }

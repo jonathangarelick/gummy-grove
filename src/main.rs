@@ -231,19 +231,31 @@ impl ApplicationHandler for App {
 fn bot(g: &mut Game, inp: &mut Input, n: u32, god: bool) {
     use KeyCode::*;
     inp.down.clear(); inp.lmb = false; inp.rmb = false;
-    if g.state != State::Playing { return; }
+    if g.state != State::Playing || g.leaving() { return; }
     if g.in_intro() { g.skip_intro(); return; }
     if god { g.player.hp = g.m.max_hp; }
     let eye = g.player.pos + Vec3::Y * g.player.h;
     let (mut seen, mut near): (Option<(f32, Vec3)>, Option<(f32, Vec3)>) = (None, None);
+    let left = g.bears.iter().filter(|b| b.rank > 0).count(); let hot = g.hunted();
     for b in &g.bears {
+        // leave a bear who suspects nothing alone until popping him goes unnoticed: a guard once he is close, one in the row once he has answered, the one with the list last
+        if !b.awake && b.tell < 0.0 && !(if b.rank == 0 { b.pos.distance(g.player.pos) < 16.0 } else if left == 1 { true } else { b.ticked }) { continue; }
         let c = b.zone(0.0, if (n / 300) % 2 == 0 { 1.6 } else { 0.85 }, 0.02);
         let d = c.distance(eye);
         if near.map_or(true, |x| d < x.0) { near = Some((d, c)); }
         if g.world.seg_blocked(eye, c) < 0.0 && seen.map_or(true, |x| d < x.0) { seen = Some((d, c)); }
     }
     let look = |g: &mut Game, c: Vec3| { let d = c - eye; g.player.yaw = (-d.x).atan2(-d.z); g.player.pitch = d.y.atan2(d.x.hypot(d.z)).clamp(-1.4, 1.4); };
+    let goal = g.goal(); let waiting = g.step().is_some_and(|s| s.act == meta::Do::Roll);
     match (seen, near) {
+        (Some((_, c)), _) if goal.is_some() && !hot => { look(g, c); inp.lmb = true; }
+        (_, _) if goal.is_some() && !(hot && (waiting || seen.is_some())) => {
+            if !waiting { walk(g, inp, n, goal.unwrap()); }
+            else if let Some(b) = g.bears.iter().find(|b| b.ticked).map(|b| b.pos) { // he has answered, but the edge of the roof is in the way
+                look(g, b); let q = g.player.pos + (b - g.player.pos).with_y(0.0).normalize_or_zero() * 0.7; if g.world.floor_at(q.x, q.z, q.y) > q.y - 0.6 { inp.down.insert(KeyW); }
+            }
+            if !hot && g.bears.iter().any(|b| b.pos.distance(g.player.pos) < 26.0) { inp.down.remove(&ShiftLeft); if g.bears.iter().any(|b| b.rank == 0 && b.pos.distance(g.player.pos) < 17.0) { inp.down.insert(KeyC); } } // tiptoe
+        }
         (Some((d, c)), _) => {
             look(g, c);
             inp.lmb = true;
@@ -257,20 +269,23 @@ fn bot(g: &mut Game, inp: &mut Input, n: u32, god: bool) {
         }
         _ => { let c = Vec3::new(0.0, world::SQUARE_Y, 9.5); if g.player.pos.distance(c) > 6.0 { walk(g, inp, n, c); } }
     }
-    if g.near_pick.is_some() && n % 20 == 0 { inp.pressed.push(KeyE); }
+    if g.near_pick.is_some() && n % 20 == 0 && (goal.is_none() || hot || g.loot_name() == Some("the list")) { inp.pressed.push(KeyE); } // the bears' own guns are loud
     if g.player.sugar >= 100.0 { inp.pressed.push(KeyF); }
     if n % 900 == 450 { inp.pressed.push([Digit1, Digit2, Digit3, Digit4][(n / 900 % 4) as usize]); }
 }
 /// Head for a place along the alleys, and up onto or off whatever is in between.
 fn walk(g: &mut Game, inp: &mut Input, n: u32, goal: Vec3) {
     use KeyCode::*;
+    if !g.player.on_ground { inp.down.insert(KeyW); return; } // no second thoughts in mid-air
     let way = g.world.nav.route(g.player.pos, goal);
     let Some(first) = way.first() else { inp.down.insert(KeyW); if n % 40 == 0 { inp.pressed.push(Space); } return; };
     let to = if first.jump { *first } else { let a = g.world.nav.spot(g.player.pos, false).unwrap_or(0); *way.iter().take(16).take_while(|w| !w.jump).filter(|w| g.world.nav.straight(a, w.to, false)).last().unwrap_or(first) };
     let d = to.to - g.player.pos; let l = d.x.hypot(d.z);
     if l > 0.05 { g.player.yaw = (-d.x).atan2(-d.z); g.player.pitch = (d.y * 0.5).atan2(l.max(1.0)).clamp(-0.6, 0.6); }
     inp.down.insert(KeyW); if l > 2.0 { inp.down.insert(ShiftLeft); }
-    if to.jump && d.y > 0.3 { inp.down.insert(Space); if n % 20 == 0 { inp.pressed.push(Space); } }
+    if to.jump && d.y > 0.3 { // hop on the spot, then reach for the edge
+        inp.down.remove(&ShiftLeft); if l < 1.6 && (n / 40) % 4 != 3 { inp.down.remove(&KeyW); } if n % 20 == 0 { inp.pressed.push(Space); }
+    }
 }
 fn headless(args: &[String]) {
     let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -282,6 +297,7 @@ fn headless(args: &[String]) {
     let (w, h) = (num("--w", 1280.0) as u32, num("--h", 720.0) as u32);
     let mut c = boot(w, h, num("--scale", 1.0), has("--sound"));
     let god = !has("--mortal");
+    let picked: Option<u32> = arg("--mission").and_then(|v| v.parse::<usize>().ok()).map(|n| if n == 0 { 0 } else { meta::MISSIONS[(n - 1).min(meta::MISSIONS.len() - 1)].id }); // by its number in the campaign; 0 is the arcade
     if has("--rich") { // a mid-campaign profile for menu screenshots
         let p = &mut c.game.profile;
         p.level = 6; p.xp = 900; p.candy = 2480; p.perk_pts = 2; p.best = 48250;
@@ -296,11 +312,11 @@ fn headless(args: &[String]) {
         let mut ok = true;
         let mut check = |what: &str, pass: bool| { println!("{} {what}", if pass { "ok  " } else { "FAIL" }); ok &= pass; };
         c.step(1.0 / 60.0); autoreleasepool(|| c.draw(None));
-        click(&mut c, 280.0, 390.0); let next = c.game.profile.next_mission().map(|m| m.id).unwrap_or(1);
+        click(&mut c, 280.0, 390.0); let first = meta::MISSIONS[0].id; let next = c.game.profile.next_mission().map(|m| m.id).unwrap_or(first);
         check("the top button opens the next mission's briefing", c.game.screens.last() == Some(&Screen::Brief(next)));
         key(&mut c, KeyCode::Escape); check("Escape goes back to the menu", c.game.screens.last() == Some(&Screen::Menu));
         click(&mut c, 280.0, 460.0); check("Missions opens the campaign map", c.game.screens.last() == Some(&Screen::Map));
-        click(&mut c, 250.0, 280.0); check("mission card opens its briefing", c.game.screens.last() == Some(&Screen::Brief(1)));
+        click(&mut c, 250.0, 280.0); check("mission card opens its briefing", c.game.screens.last() == Some(&Screen::Brief(first)));
         click(&mut c, 950.0, 605.0); check("Deploy starts the mission", c.game.state == State::Playing && c.game.in_intro() && c.game.want_capture);
         c.game.skip_intro(); for _ in 0..30 { c.step(1.0 / 60.0); c.inp.end_frame(); }
         key(&mut c, KeyCode::Escape); check("Escape pauses", c.game.state == State::Paused && !c.game.want_capture);
@@ -317,15 +333,19 @@ fn headless(args: &[String]) {
         return;
     }
     if has("--bot") { // play everything through and report
-        let list: Vec<u32> = match arg("--mission").and_then(|v| v.parse().ok()) { Some(m) => vec![m], None => vec![1, 2, 3, 4, 5, 6, 7, 8, 0] };
+        let list: Vec<u32> = match picked { Some(m) => vec![m], None => meta::MISSIONS.iter().map(|m| m.id).chain([0]).collect() };
         let mut failed = 0;
         for id in list {
             c.game.start_run(id);
-            let (t0, limit) = (Instant::now(), if id == 0 { 60 * 300 } else { 60 * 900 });
-            let (mut n, mut outcome, mut low) = (0u32, "TIMEOUT".to_string(), f32::MAX);
+            let (t0, limit) = (Instant::now(), num("--limit", if id == 0 { 300.0 } else { 900.0 }) as u32 * 60);
+            let (mut n, mut outcome, mut low, mut said) = (0u32, "TIMEOUT".to_string(), f32::MAX, Vec::new());
             while n < limit {
                 bot(&mut c.game, &mut c.inp, n, god);
                 c.step(1.0 / 60.0);
+                if has("--log") {
+                    if n % 300 == 0 { let p = c.game.player.pos; println!("{:6.1}s  at     {:.1} {:.1} {:.1} · square {:?} · {} bears · to {:.0?}", n as f32 / 60.0, p.x, p.y, p.z, c.game.world.town.find(p.x, p.z), c.game.bears.len(), c.game.goal().unwrap_or(p)); }
+                    let now = c.game.heard(); for t in now.iter().filter(|t| !said.contains(*t)) { println!("{:6.1}s  {t}", n as f32 / 60.0); } said = now;
+                }
                 low = low.min(c.game.player.hp);
                 if n % 600 == 0 { autoreleasepool(|| c.draw(None)); } else { if n % 12 == 0 { c.game.draw_ui(w, h, &c.inp); c.game.build_scene(); } c.inp.end_frame(); }
                 n += 1;
@@ -334,7 +354,7 @@ fn headless(args: &[String]) {
             }
             if outcome == "TIMEOUT" || outcome == "LOST" { failed += 1; }
             let s = c.game.stats;
-            println!("mission {id}: {outcome} · {:.0}s sim · {} kills {} heads {} disarms · score {} · wave {} · bears left {} · lowest hp {low:.0} · {:.1}s real", n as f32 / 60.0, s.kills, s.heads, s.disarms, c.game.score, c.game.wave, c.game.bears.len(), t0.elapsed().as_secs_f32());
+            println!("mission {}: {outcome} · {:.0}s sim · {} kills {} heads {} disarms · score {} · wave {} · bears left {} · lowest hp {low:.0} · {:.1}s real", meta::number(id), n as f32 / 60.0, s.kills, s.heads, s.disarms, c.game.score, c.game.wave, c.game.bears.len(), t0.elapsed().as_secs_f32());
             c.game.to_menu();
         }
         println!("{}", if failed == 0 { "ALL OK".to_string() } else { format!("{failed} FAILED") });
@@ -343,7 +363,7 @@ fn headless(args: &[String]) {
 
     // one screenshot
     if let Some(p) = arg("--pal") { c.game.pal = world::palette(&p); }
-    if let Some(m) = arg("--mission").and_then(|v| v.parse::<u32>().ok()) {
+    if let Some(m) = picked {
         c.game.start_run(m);
         if let Some(p) = arg("--pal") { c.game.pal = world::palette(&p); }
         if !has("--intro") { c.game.skip_intro(); }

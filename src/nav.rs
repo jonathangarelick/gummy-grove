@@ -10,8 +10,8 @@ const DIRS: [(i32, i32); 8] = [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1)
 /// What a walking bear needs: half its width, and headroom.
 const GIRTH: f32 = 0.4;
 const TALL: f32 = 1.9;
-/// The most a bear hops up in one go, and the most it lets itself drop.
-pub const HOP: f32 = 1.65;
+/// The most a bear hops up in one go (enough for a roof from the alley above it), and the most it lets itself drop.
+pub const HOP: f32 = 3.3;
 const DROP: f32 = 4.6;
 /// What the King needs.
 const KING: (f32, f32) = (1.7, 6.2);

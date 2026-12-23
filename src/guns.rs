@@ -2,7 +2,7 @@
 //! Everything is built pointing +Z, in metres.
 use crate::mesh::{mat, Kit, Mat, Mesh};
 use crate::tex::*;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use std::f32::consts::{PI, TAU};
 
 const STEEL: Mat = mat(L_METAL, 0x464a53, 0.44, 0.6);
@@ -237,6 +237,16 @@ pub fn shield() -> Mesh {
     k.m
 }
 pub const SHIELD_OFFSET: Vec3 = Vec3::new(-0.36, -0.22, 0.14);
+/// The sergeant's clipboard, paper towards -Z and the clip at the top.
+pub fn clipboard() -> Mesh {
+    let mut k = Kit::new(); let (paper, ink, red) = (mat(L_FLAT, 0xfbf6e6, 0.7, 0.0), mat(L_FLAT, 0x33304a, 0.8, 0.0), mat(L_FLAT, 0xff2f55, 0.6, 0.0));
+    k.bx(mat(L_FLAT, 0xc9935a, 0.6, 0.0), 0.5, 0.68, 0.024, 0.0, 0.0, 0.0).bx(paper, 0.46, 0.62, 0.006, 0.0, -0.05, -0.015).bx(STEEL_L, 0.2, 0.06, 0.03, 0.0, 0.3, -0.018).bx(STEEL_L, 0.08, 0.05, 0.03, 0.0, 0.345, -0.01);
+    for i in 0..8 { let y = 0.17 - i as f32 * 0.045; k.bx(ink, 0.2 + 0.05 * ((i * 5) % 4) as f32, 0.013, 0.004, 0.03, y, -0.019).bx(ink, 0.02, 0.02, 0.004, 0.175, y, -0.019); }
+    k.torus(red, 0.075, 0.007, Vec3::new(0.06, -0.23, -0.02), Vec3::Z, 20).bx(ink, 0.09, 0.014, 0.004, 0.06, -0.23, -0.019);
+    k.m
+}
+/// How he holds it, in the frame of his left paw: in front of his nose, tipped back so that he can read it.
+pub fn board_grip() -> Mat4 { Mat4::from_translation(Vec3::new(-0.3, -0.1, 0.16)) * Mat4::from_rotation_x(0.7) }
 /// The gold diamond over a marked target.
 pub fn marker() -> Mesh {
     let mut k = Kit::new();

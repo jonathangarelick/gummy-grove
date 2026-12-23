@@ -7,6 +7,7 @@ const BLACK: Col = [0, 0, 0, 255];
 const DIM: Col = [255, 255, 255, 150];
 const SCRIM: Col = [20, 5, 15, 255];
 const SHEET: Col = [30, 8, 22, 238];
+const PAPER: Col = [252, 246, 228, 255];
 const RES: [(f32, &str); 5] = [(0.0, "Auto"), (0.5, "50%"), (0.67, "67%"), (0.75, "75%"), (1.0, "Native")];
 
 fn commas(n: u32) -> String {
@@ -17,6 +18,8 @@ fn commas(n: u32) -> String {
 }
 fn ease(t: f32) -> f32 { 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3) }
 fn stars(ui: &mut Ui, x: f32, y: f32, r: f32, n: u32) { for i in 0..3 { ui.star(x + i as f32 * r * 2.7, y, r, i < n); } }
+/// A tick, `s` wide.
+fn check(ui: &mut Ui, x: f32, y: f32, s: f32, c: Col) { ui.rect_rot(x - s * 0.26, y + s * 0.13, s * 0.5, s * 0.17, 0.785, s * 0.06, c); ui.rect_rot(x + s * 0.13, y - s * 0.02, s * 0.88, s * 0.17, -0.88, s * 0.06, c); }
 fn h3(ui: &mut Ui, x: f32, y: f32, t: &str) -> f32 { ui.text(x, y, 11.5, SUN, t); 22.0 }
 fn slider(ui: &mut Ui, inp: &Input, x: f32, y: f32, w: f32, label: &str, v: &mut f32, lo: f32, hi: f32) -> bool {
     ui.text(x, y, 14.0, WHITE, label);
@@ -51,10 +54,18 @@ impl Game {
         Some((ui.w * 0.5 * (1.0 + v.x / (-v.z * t * ui.w / ui.h)), ui.h * 0.5 * (1.0 - v.y / (-v.z * t)), -v.z))
     }
 
+    /// The same, but pushed to the edge of the screen when out of view.
+    fn mark(&self, ui: &Ui, p: Vec3) -> (f32, f32, bool) {
+        let (v, t) = (self.view().transform_point3(p), (self.fov.to_radians() * 0.5).tan()); let (x, y, z) = (v.x / (t * ui.w / ui.h), v.y / t, -v.z);
+        let (ex, ey) = (0.93, 0.62); let seen = z > 0.4 && x.abs() < ex * z && y.abs() < 0.86 * z;
+        let k = if seen { 1.0 / z } else { 1.0 / (x / ex).abs().max((y / ey).abs()).max(1e-3) };
+        (ui.w * 0.5 * (1.0 + x * k), ui.h * 0.5 * (1.0 - y * k), seen)
+    }
+
     // ───────────────────────── in-game HUD ─────────────────────────
     fn hud(&self, ui: &mut Ui) {
         let (w, h, cx, cy) = (ui.w, ui.h, ui.w / 2.0, ui.h / 2.0);
-        let (intro, playing) = (self.in_intro(), self.state == State::Playing);
+        let (leaving, playing) = (self.leaving(), self.state == State::Playing); let intro = self.in_intro() || leaving;
         let gi = self.gi.min(self.guns.len() - 1);
         let g = &self.guns[gi];
         // speech bubbles over the bears
@@ -62,13 +73,23 @@ impl Game {
             let Some((x, y, d)) = self.project(ui, b.pos + Vec3::Y * (2.25 * b.s + 0.15)) else { continue };
             if d > 75.0 { continue; }
             let a = (b.t / 0.12).min(1.0) * ((2.0 - b.t) / 0.3).clamp(0.0, 1.0);
-            let size = 15.0 * (14.0 / d.max(6.0)).clamp(0.6, 1.25);
+            let size = 15.0 * (14.0 / d.max(6.0)).clamp(0.8, 1.25);
             let tw = ui.text_w(&b.text, size);
             let (bw, bh) = (tw + size * 1.5, size * 1.9);
             let top = y - bh - size * 0.5 - (1.0 - ease(b.t / 0.2)) * 8.0;
             ui.rect_rot(x, top + bh - 1.0, size * 0.75, size * 0.75, 0.785, 2.0, fade([255, 255, 255, 240], a));
             ui.rect(x - bw / 2.0, top, bw, bh, bh * 0.45, fade([255, 255, 255, 240], a));
             ui.text(x - tw / 2.0, top + (bh - size) / 2.0 - 1.0, size, fade(INK, a), &b.text);
+        }
+        // who has answered to his name
+        for b in self.bears.iter().filter(|b| b.ticked && !b.awake) { if let Some((x, y, d)) = self.project(ui, b.pos + Vec3::Y * (2.2 * b.s + 0.1)) { let s = 17.0 * (16.0 / d.max(8.0)).clamp(0.75, 1.3); check(ui, x, y + 1.5, s, fade(INK, 0.8)); check(ui, x, y, s, MINT); } }
+        // where to go next
+        if let (Some(g), false, Some(st)) = (self.goal(), intro, self.step()) {
+            let d = g.distance(self.player.pos);
+            if st.act != Do::Roll || d > 34.0 {
+                let (x, y, seen) = self.mark(ui, g + Vec3::Y * 1.4); let a = if seen { ((d - 1.0) / 4.0).clamp(0.25, 1.0) } else { 0.8 };
+                ui.rect_rot(x, y, 15.0, 15.0, 0.785, 3.0, fade(INK, 0.7 * a)); ui.rect_rot(x, y, 10.0, 10.0, 0.785, 2.0, fade(SUN, a)); ui.label(x, y + 13.0, 12.0, fade(WHITE, a), &format!("{:.0} m", d), 1);
+            }
         }
         // damage numbers and score pops
         for f in &self.floats {
@@ -113,10 +134,16 @@ impl Game {
         }
         // where the damage came from
         for &(ang, age) in &self.dmg_dirs { ui.rect_rot(cx + ang.sin() * 120.0, cy - ang.cos() * 120.0, 88.0, 9.0, ang, 4.5, fade(RED, (1.0 - age / 1.1).clamp(0.0, 1.0) * 0.85)); }
+        // who is about to tell on you
+        for b in self.bears.iter().filter(|b| !b.awake && b.tell >= 0.0) {
+            let (dx, dz, sy, cy_) = (b.pos.x - self.player.pos.x, b.pos.z - self.player.pos.z, self.player.yaw.sin(), self.player.yaw.cos()); let ang = (dx * cy_ - dz * sy).atan2(-dx * sy - dz * cy_);
+            let k = (b.tell / patience(b.line)).clamp(0.0, 1.0); let (x, y) = (cx + ang.sin() * 132.0, cy - ang.cos() * 132.0);
+            ui.rect_rot(x, y, 96.0, 10.0, ang, 5.0, fade(INK, 0.6)); ui.rect_rot(x, y, 8.0 + 84.0 * k, 6.0, ang, 3.0, if k > 0.65 { RED } else { SUN });
+        }
         // insertion: letterbox
         if intro {
             ui.rect(0.0, 0.0, w, h * 0.09, 0.0, BLACK); ui.rect(0.0, h * 0.91, w, h * 0.09, 0.0, BLACK);
-            ui.text_c(cx, h * 0.91 + 22.0, 13.0, fade(WHITE, 0.6), "SPACE  skip");
+            if !leaving { ui.text_c(cx, h * 0.91 + 22.0, 13.0, fade(WHITE, 0.6), "SPACE  skip"); }
         }
         // mission card
         let (kicker, title, sub, left) = (&self.card.0, &self.card.1, &self.card.2, self.card.3);
@@ -128,11 +155,12 @@ impl Game {
         }
         // announcements
         let (text, cls, age) = (&self.announce.0, self.announce.1, self.announce.2);
-        if age < 1.7 && !text.is_empty() && !intro {
+        if age < 1.7 && !text.is_empty() && (leaving || !intro) {
             let (a, pop) = (((1.7 - age) / 0.4).min(1.0), 1.0 + (1.0 - ease(age / 0.18)) * 0.5);
             let (col, size) = match cls { 1 => (SUN, 38.0), 2 => (MINT, 26.0), 3 => (PINK, 46.0), _ => (WHITE, 30.0) };
             ui.label(cx, h * 0.31 - size * pop / 2.0, size * pop, fade(col, a), text, 1);
         }
+        if leaving { self.hq(ui, h * 0.91 - 16.0); }
         if intro { return; }
         // objective, score, combo
         let obj = self.obj_text();
@@ -228,7 +256,7 @@ impl Game {
         }
         // pick-up prompt
         if let (Some(name), true) = (self.loot_name(), playing) {
-            let t = format!("Pick up {name}");
+            let t = if name == "the list" { "Take the list".to_string() } else { format!("Pick up {name}{}", if self.step().is_some() && !self.hunted() { " · loud" } else { "" }) };
             let tw = ui.text_w(&t, 15.0);
             let (px, py) = (cx - (tw + 54.0) / 2.0, h * 0.635);
             ui.panel(px, py, tw + 54.0, 36.0, 10.0);
@@ -236,18 +264,37 @@ impl Game {
             ui.text_c(px + 19.0, py + 10.0, 15.0, INK, "E");
             ui.text(px + 40.0, py + 9.5, 15.0, WHITE, &t);
         }
-        // radio
+        if self.note > 0.0 { self.paper(ui); }
+        self.hq(ui, h - 112.0);
+    }
+    /// What HQ is saying on the radio, in a box that ends at `bottom`.
+    fn hq(&self, ui: &mut Ui, bottom: f32) {
         let (msg, left) = self.radio;
         if left > 0.0 && !msg.is_empty() {
             let a = (left / 0.4).min(1.0) * ((5.0 - left) / 0.25).clamp(0.0, 1.0);
             let (x, wd) = (24.0, 400.0);
             let ph = ui.wrap_h(wd - 62.0, 13.5, msg) + 18.0;
-            let y = h - 112.0 - ph;
+            let y = bottom - ph;
             ui.rect(x, y, wd, ph, 12.0, fade(GLASS, a));
             ui.rect(x, y + 8.0, 3.0, ph - 16.0, 1.5, fade(MINT, a));
             ui.text(x + 14.0, y + 11.0, 11.0, fade(MINT, a), "HQ");
             ui.wrap(x + 46.0, y + 9.0, wd - 62.0, 13.5, fade(WHITE, a), msg);
         }
+    }
+
+    /// The sergeant's list, up for as long as it takes HQ to misread it.
+    fn paper(&self, ui: &mut Ui) {
+        let Some(par) = self.run.as_ref().and_then(|r| r.plan?.parade) else { return };
+        let age = 13.0 - self.note; let a = (self.note / 0.4).min(1.0) * (age / 0.2).clamp(0.0, 1.0); let ink = fade([48, 40, 70, 255], a);
+        let (pw, ph) = (312.0, 318.0); let (x, y) = (ui.w - 24.0 - pw + (1.0 - ease(age / 0.35)) * 70.0, 172.0);
+        ui.rect(x + 5.0, y + 7.0, pw, ph, 6.0, fade(BLACK, 0.35 * a)); ui.rect(x, y, pw, ph, 6.0, fade(PAPER, a)); ui.rect(x + pw / 2.0 - 48.0, y - 9.0, 96.0, 20.0, 5.0, fade([150, 156, 168, 255], a));
+        ui.text_c(x + pw / 2.0, y + 22.0, 19.0, ink, "ROLL CALL");
+        let mut i = 0;
+        for n in par.names.iter().filter(|n| n.kind.is_some()) { let (tx, ty) = (x + 24.0 + (i % 2) as f32 * 138.0, y + 56.0 + (i / 2) as f32 * 24.0); check(ui, tx + 5.0, ty + 7.0, 13.0, fade([40, 160, 110, 255], a)); ui.text(tx + 18.0, ty, 13.5, ink, n.name); i += 1; }
+        let ty = y + 162.0; let red = fade([224, 30, 70, 255], a);
+        ui.text(x + 42.0, ty, 16.0, ink, "GARY"); ui.ring(x + 30.0, ty - 8.0, 68.0, 33.0, 16.0, 2.2, red); ui.text(x + 112.0, ty + 1.0, 14.0, red, "DO NOT TELL GARY!!");
+        ui.text(x + 24.0, y + 206.0, 14.0, ink, "SATURDAY, 8 O'CLOCK"); ui.rect(x + 24.0, y + 224.0, ui.text_w("SATURDAY, 8 O'CLOCK", 14.0), 1.6, 0.8, ink);
+        for (k, t) in ["Everyone hides. Lights off.", "Then we ALL jump out!", "Who has the candles??"].iter().enumerate() { ui.text(x + 24.0, y + 236.0 + k as f32 * 23.0, 14.0, ink, t); }
     }
 
     // ───────────────────────── menus ─────────────────────────
@@ -309,7 +356,7 @@ impl Game {
         ui.text(x + 4.0, 264.0, 17.0, fade(WHITE, 0.82), "They have guns. You have jellybeans.");
         self.chip(ui, x, 302.0, false);
         let (nm, started) = (self.profile.next_mission(), !self.profile.done.is_empty());
-        let (label, sub) = if !started { ("New Campaign".to_string(), String::new()) } else if let Some(m) = nm { ("Continue".to_string(), format!("Mission {} · {}", m.id, m.title)) } else { ("Campaign Complete".to_string(), "replay missions".to_string()) };
+        let (label, sub) = if !started { ("New Campaign".to_string(), String::new()) } else if let Some(m) = nm { ("Continue".to_string(), format!("Mission {} · {}", m.no(), m.title)) } else { ("Campaign Complete".to_string(), "replay missions".to_string()) };
         let (bw, mut y) = (390.0, 360.0);
         if ui.button(x, y, bw, 60.0, &label, &sub, true, true) { self.audio.ui(); self.screens.push(match nm { Some(m) => Screen::Brief(m.id), None => Screen::Map }); return; }
         y += 76.0;
@@ -327,9 +374,9 @@ impl Game {
         let (px, py, pw, _) = self.sheet(ui, 1080.0, 566.0);
         if self.header(ui, px + 36.0, py + 30.0, pw - 72.0, "Campaign", "") { self.back(); return; }
         let (gx, gy, gap) = (px + 36.0, py + 104.0, 16.0);
-        let (cw, ch) = ((pw - 72.0 - gap * 3.0) / 4.0, 198.0);
+        let (cw, ch) = ((pw - 72.0 - gap * 4.0) / 5.0, 198.0);
         for (i, m) in MISSIONS.iter().enumerate() {
-            let (x, y0) = (gx + (i % 4) as f32 * (cw + gap), gy + (i / 4) as f32 * (ch + gap));
+            let (x, y0) = (gx + (i % 5) as f32 * (cw + gap), gy + (i / 5) as f32 * (ch + gap));
             let open = self.profile.unlocked(m.id);
             let hov = open && ui.hover(x, y0, cw, ch);
             if hov { ui.hot = true; }
@@ -337,7 +384,7 @@ impl Game {
             let y = y0 - if hov { 4.0 } else { 0.0 };
             ui.rect(x, y, cw, ch, 16.0, fade(tint, if !open { 0.05 } else if hov { 0.36 } else { 0.2 }));
             ui.ring(x, y, cw, ch, 16.0, 1.0, LINE);
-            ui.text(x + 16.0, y + 12.0, 44.0, fade(WHITE, if open { 0.3 } else { 0.1 }), &format!("{:02}", m.id));
+            ui.text(x + 16.0, y + 12.0, 44.0, fade(WHITE, if open { 0.3 } else { 0.1 }), &format!("{:02}", m.no()));
             if open { ui.wrap(x + 16.0, y + 72.0, cw - 30.0, 18.0, WHITE, m.title); } else { ui.text(x + 16.0, y + 72.0, 18.0, fade(WHITE, 0.35), "Locked"); }
             ui.text(x + 16.0, y + ch - 60.0, 12.0, fade(WHITE, if open { 0.6 } else { 0.25 }), &format!("{} · {}", m.obj_name(), m.palette));
             stars(ui, x + 26.0, y + ch - 26.0, 9.0, self.profile.stars(m.id));
@@ -348,7 +395,7 @@ impl Game {
         let Some(m) = MISSIONS.iter().find(|m| m.id == id) else { self.back(); return };
         let (px, py, pw, ph) = self.sheet(ui, 940.0, 600.0);
         let (x, w) = (px + 40.0, pw - 80.0);
-        if self.header(ui, x, py + 30.0, w, m.title, &format!("MISSION {} · {}", m.id, m.palette.to_uppercase())) { self.back(); return; }
+        if self.header(ui, x, py + 30.0, w, m.title, &format!("MISSION {} · {}", m.no(), m.palette.to_uppercase())) { self.back(); return; }
         stars(ui, x + 70.0, py + 96.0, 8.0, self.profile.stars(m.id));
         let mut y = py + 124.0;
         y += ui.wrap(x, y, w, 16.0, fade(WHITE, 0.88), m.brief) + 20.0;
@@ -363,7 +410,7 @@ impl Game {
         ui.wrap(x, ly, cw, 14.0, WHITE, if m.insert == Insert::Sdv { "Underwater, by diver scooter, up the boat ramp." } else { "Parachute drop over the bay." });
         let (rx, mut ry) = (x + cw + 40.0, y);
         ry += h3(ui, rx, ry, "STARS");
-        for t in ["Complete the mission".to_string(), "Finish with 50%+ health".to_string(), format!("{} headshots", m.heads)] { ui.star(rx + 8.0, ry + 8.0, 6.0, true); ui.text(rx + 24.0, ry, 14.0, WHITE, &t); ry += 24.0; }
+        for t in m.stars() { ui.star(rx + 8.0, ry + 8.0, 6.0, true); ui.text(rx + 24.0, ry, 14.0, WHITE, &t); ry += 24.0; }
         ry += 10.0;
         ry += h3(ui, rx, ry, "REWARD");
         let pen = rx + ui.text(rx, ry, 16.0, PINK, &format!("{} candy", m.candy)) + 14.0;
@@ -389,7 +436,7 @@ impl Game {
             ui.rect(cx, cy, cw, ch, 14.0, [255, 255, 255, if locked { 8 } else { 18 }]); ui.ring(cx, cy, cw, ch, 14.0, 1.0, LINE);
             ui.text(cx + 14.0, cy + 11.0, 10.5, fade(SUN, a), &u.group.to_uppercase());
             ui.text(cx + 14.0, cy + 27.0, 16.0, fade(WHITE, a), u.name);
-            let desc = if locked { format!("Unlocks after Mission {}.", u.needs) } else { u.desc.to_string() };
+            let desc = if locked { format!("Unlocks after Mission {}.", number(u.needs)) } else { u.desc.to_string() };
             ui.wrap(cx + 14.0, cy + 51.0, cw - 28.0, 12.0, fade(WHITE, 0.62 * a), &desc);
             for k in 0..3 { ui.rect(cx + 14.0 + k as f32 * 20.0, cy + ch - 25.0, 15.0, 7.0, 3.5, if k < t { MINT } else { [255, 255, 255, 40] }); }
             let can = !locked && !max && self.profile.candy >= cost;
@@ -468,7 +515,7 @@ impl Game {
         let (cx, mut y) = (px + pw / 2.0, py + 34.0);
         ui.text_c(cx, y, 46.0, if win { SUN } else { RED }, if win { "Mission Complete" } else if mission.is_some() { "Mission Failed" } else { "Chewed Up" });
         y += 62.0;
-        let sub = match mission { Some(m) => format!("Mission {} · {}", m.id, m.title), None => format!("Arcade · reached wave {wave}{}", if new_best { " · new best" } else { "" }) };
+        let sub = match mission { Some(m) => format!("Mission {} · {}", m.no(), m.title), None => format!("Arcade · reached wave {wave}{}", if new_best { " · new best" } else { "" }) };
         ui.text_c(cx, y, 15.0, DIM, &sub);
         y += 38.0;
         if starred {

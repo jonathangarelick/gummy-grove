@@ -16,6 +16,9 @@ use std::f32::consts::{PI, TAU};
 use winit::keyboard::KeyCode;
 
 mod hud;
+mod steps;
+use steps::{weighted, Roll, Save};
+use steps::patience;
 
 // ───────────────────────── small helpers ─────────────────────────
 thread_local! { static RNG: Cell<u32> = const { Cell::new(0x9E37_79B9) }; }
@@ -59,7 +62,8 @@ static SHIELD: BearType = BearType { name: "Shield Bear", s: 1.25, hp: 9.0, spee
 static RPG: BearType = BearType { name: "Rocket Bear", s: 1.15, hp: 6.0, speed: 2.7, weapon: Wpn::Rpg, two: true, laser: true, range: (17.0, 34.0), aim: 1.5, burst_gap: 1.0, cool: (3.2, 4.8), b_speed: 17.0, dmg: 40.0, acc: 0.01, track: 3.0, aim_move: 0.2, pts: 350, colors: &[0x9b4dff], gear: &[Gear::Beret], say: Some(&L_RPG), arm_hp: 3.0, ..BT };
 static SNIPER: BearType = BearType { name: "Sniper Bear", speed: 2.9, weapon: Wpn::Sniper, two: true, laser: true, hitscan: true, range: (24.0, 60.0), aim: 2.0, burst_gap: 1.0, cool: (2.4, 3.6), dmg: 32.0, acc: 0.0, track: 8.0, aim_move: 0.0, pts: 350, colors: &[0x52e0ff, 0x9fd4ff], gear: &[Gear::Beret], say: Some(&L_SNIPER), ..BT };
 static BOSS: BearType = BearType { name: "King Gummy", s: 3.2, hp: 150.0, speed: 2.5, weapon: Wpn::Minigun, two: true, range: (7.0, 28.0), aim: 1.1, burst: 34, burst_gap: 0.065, cool: (2.0, 3.0), b_speed: 36.0, dmg: 4.0, acc: 0.05, track: 2.2, aim_move: 0.5, pts: 3000, gear: &[Gear::Crown, Gear::Shades], say: Some(&L_BOSS), arm_hp: 999.0, ..BT };
-pub fn bt(k: Kind) -> &'static BearType { match k { Kind::Grunt => &GRUNT, Kind::Knife => &KNIFE, Kind::Rifle => &RIFLE, Kind::Shield => &SHIELD, Kind::Rpg => &RPG, Kind::Sniper => &SNIPER, Kind::Boss => &BOSS } }
+static SARGE: BearType = BearType { name: "Sergeant", s: 1.28, hp: 12.0, speed: 3.0, burst: 3, burst_gap: 0.2, pts: 400, colors: &[0x2f7bff], gear: &[Gear::Beret], ..BT };
+pub fn bt(k: Kind) -> &'static BearType { match k { Kind::Grunt => &GRUNT, Kind::Knife => &KNIFE, Kind::Rifle => &RIFLE, Kind::Shield => &SHIELD, Kind::Rpg => &RPG, Kind::Sniper => &SNIPER, Kind::Boss => &BOSS, Kind::Sarge => &SARGE } }
 
 const L_SPOT: [&str; 5] = ["CONTACT!", "THERE HE IS!", "CANDY THIEF, 12 O'CLOCK!", "WEAPONS FREE!", "GET THE BIG ONE!"];
 const L_HIT: [&str; 5] = ["OW! MY GELATIN!", "I'M HIT!", "MEDIC!", "THAT'LL LEAVE A DENT!", "RUDE!"];
@@ -113,6 +117,7 @@ pub struct Bear {
     pub phase: f32, pub hop: f32, pub j: f32, pub jv: f32, pub flash: f32, pub kick: f32, pub lunge: f32, pub gy: f32, pub squash: Vec3, pub lean: f32, pub arm_x: f32, pub arm_l: f32, pub head_x: f32,
     pub die_t: f32, pub sun: f32, pub spin: f32, pub warhead: bool,
     pub vy: f32, pub air: bool, way: Option<Way>, way_t: f32, idle_t: f32, last: Vec3,
+    pub awake: bool, pub tell: f32, pub line: &'static str, pub rank: u8, pub ticked: bool, home: f32, beat: [Vec3; 2], // before he notices you: see steps.rs
 }
 impl Bear {
     pub fn new(kind: Kind, id: u32) -> Bear {
@@ -125,6 +130,7 @@ impl Bear {
             phase: rr(0.0, TAU), hop: rr(7.0, 9.0) / t.s.sqrt(), j: 0.0, jv: 0.0, flash: 0.0, kick: 0.0, lunge: 0.0, gy: 0.0, squash: Vec3::ONE, lean: 0.0, arm_x: 0.0, arm_l: 0.0, head_x: 0.0,
             die_t: 0.0, sun: 1.0, spin: 0.0, warhead: true,
             vy: 0.0, air: false, way: None, way_t: rr(0.0, 0.2), idle_t: 0.0, last: Vec3::ZERO,
+            awake: true, tell: -1.0, line: "", rank: 0, ticked: false, home: 0.0, beat: [Vec3::ZERO; 2],
         }
     }
     pub fn scale_now(&self) -> f32 { if self.spawn >= 1.0 { self.s } else { self.s * (1.0 - (1.0 - self.spawn).powi(3)) * (1.0 + 0.25 * (self.spawn * PI).sin()) } }
@@ -148,9 +154,9 @@ pub struct EBullet { pos: Vec3, vel: Vec3, prev: Vec3, life: f32, dmg: f32, rock
 #[derive(Clone, Copy)]
 struct Bit { pos: Vec3, vel: Vec3, t: f32, color: u32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Loot { Gun(Wpn), Armor }
+pub enum Loot { Gun(Wpn), Armor, List }
 #[derive(Clone, Copy)]
-enum DebrisKind { Arm(u32, Option<Wpn>), Head(u32, &'static [Gear]), Gun(Wpn), Shield }
+enum DebrisKind { Arm(u32, Option<Wpn>), Head(u32, &'static [Gear]), Gun(Wpn), Shield, List }
 #[derive(Clone, Copy)]
 pub struct Debris { kind: DebrisKind, pub pos: Vec3, vel: Vec3, rot: Vec3, w: Vec3, life: f32, r: f32, s: f32, shrink: f32, pub loot: Option<Loot> }
 #[derive(Clone, Copy)]
@@ -173,7 +179,7 @@ pub enum State { Menu, Playing, Paused, Dead, Results }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Screen { Menu, Map, Brief(u32), Armory, Settings, Pause, Results }
 #[derive(Clone, Copy, PartialEq)]
-enum RunType { Clear, Survive, Hunt, Boss, Arcade }
+enum RunType { Clear, Survive, Hunt, Boss, Arcade, Steps }
 #[derive(Clone, Copy, PartialEq)]
 enum Src { Shot, Boom, Ff, Melee }
 #[derive(Clone, Copy, PartialEq)]
@@ -182,13 +188,14 @@ pub struct Run {
     pub mission: Option<&'static Mission>, typ: RunType, waves: &'static [Mix], mix: Mix, cap: usize, target: Kind, pub count: u32, pub label: &'static str,
     pub wave_i: i32, pub queue: Vec<Kind>, spawn_t: f32, break_t: f32, pub timer: f32, pub killed: u32, spawned: u32, target_t: f32,
     pub candy: u32, pub xp: u32, pub level_ups: u32, pub done: bool, end_t: f32, wind: bool, seen: HashSet<Kind>, pub t: f32,
+    pub plan: Option<&'static Plan>, pub step: usize, goals: Vec<Vec3>, hold: f32, save: Option<Save>, pub roll: Roll, pub alarm: bool, pub list: bool, first: u32, talk: Vec<(usize, f32)>, // missions played in steps
 }
 pub struct Results { pub win: bool, pub mission: Option<&'static Mission>, pub score: u32, pub wave: u32, pub stats: Stats, pub candy: u32, pub xp: u32, pub stars: u32, pub bonus: Vec<(String, bool)>, pub unlock: Option<&'static str>, pub level_ups: u32, pub new_best: bool, pub age: f32 }
 pub struct Player { pub pos: Vec3, pub vel: Vec3, pub yaw: f32, pub pitch: f32, pub hp: f32, pub armor: f32, pub h: f32, pub on_ground: bool, pub crouch: bool, pub iframes: f32, pub sugar: f32, pub rush: f32, pub dash: f32 }
 
 struct VmIds { body: u32, pump: Option<u32>, ball: Option<u32>, barrels: Option<u32>, dot_z: Option<f32>, sight_y: f32, hip: Vec3, ads_z: f32 }
 struct GunIds { body: u32, warhead: Option<u32>, barrels: Option<u32>, muzzle: Vec3 }
-struct Ids { sphere: u32, bean: u32, rocket: u32, marker: u32, shield: u32, chute: u32, scooter: u32, reticle: u32, gear: HashMap<Gear, u32>, gun: HashMap<Wpn, GunIds>, vm: Vec<VmIds>, loot_vm: HashMap<Wpn, VmIds> }
+struct Ids { board: u32, sphere: u32, bean: u32, rocket: u32, marker: u32, shield: u32, chute: u32, scooter: u32, reticle: u32, gear: HashMap<Gear, u32>, gun: HashMap<Wpn, GunIds>, vm: Vec<VmIds>, loot_vm: HashMap<Wpn, VmIds> }
 fn vm_ids(r: &mut Renderer, v: &ViewModel) -> VmIds {
     VmIds { body: r.add_mesh(&v.body), pump: v.pump.as_ref().map(|m| r.add_mesh(m)), ball: v.ball.as_ref().map(|m| r.add_mesh(m)), barrels: v.barrels.as_ref().map(|m| r.add_mesh(m)), dot_z: v.dot_z, sight_y: v.sight_y, hip: v.hip, ads_z: v.ads_z }
 }
@@ -203,7 +210,7 @@ pub struct Game {
     pub guns: Vec<Gun>, pub gi: usize, last_gi: usize, sw_t: f32, sw_to: Option<usize>, pub reload_t: f32, fire_cool: f32, pub ads_t: f32, recoil: f32, pump_t: f32, sway_x: f32, sway_y: f32, pub cross_bloom: f32, barrel_spin: f32,
     bark_cd: f32, chain_n: u32, chain_t: f32, next_id: u32, rush_fx: f32,
     pub bears: Vec<Bear>, dying: Vec<Bear>, props: Vec<Bear>, shots: Vec<Shot>, pub ebullets: Vec<EBullet>, bits: Vec<Bit>, pub debris: Vec<Debris>, chunks: Vec<Chunk>, sparks: Vec<Spark>, splats: Vec<Splat>, beams: Vec<Beam>, booms: Vec<Boom>, flashes: Vec<Flash>, lights_tmp: Vec<TempLight>, pending_booms: Vec<Vec3>,
-    pub floats: Vec<Float>, pub bubbles: Vec<Bubble>, pub feed: Vec<(String, f32)>, pub announce: (String, u8, f32), pub card: (String, String, String, f32), pub radio_q: Vec<&'static str>, pub radio: (&'static str, f32), pub hit_mark: (f32, bool, bool), pub dmg_dirs: Vec<(f32, f32)>,
+    pub floats: Vec<Float>, pub bubbles: Vec<Bubble>, pub feed: Vec<(String, f32)>, pub announce: (String, u8, f32), pub card: (String, String, String, f32), pub radio_q: Vec<&'static str>, pub radio: (&'static str, f32), pub hit_mark: (f32, bool, bool), pub dmg_dirs: Vec<(f32, f32)>, pub note: f32,
     // camera and per-frame scene
     pub vm_sun: f32, sun_t: f32, sun_hit: f32, pub cam_pos: Vec3, pub cam_rot: Vec3, pub fov: f32, cam_fwd: Vec3, cam_right: Vec3, cam_up: Vec3, gun_pos: Vec3, gun_rot: Vec3, dot_off: Vec2, pub scoped: bool,
     pub draws: Vec<Draw>, pub vm_draws: Vec<Draw>, pub gummies: Vec<GummyU>, pub sprites: Vec<Sprite>, pub lights: Vec<[Vec4; 2]>, pub spheres: Vec<[Vec4; 2]>, pub decals: Mesh, pub extra: Vec<Draw>,
@@ -220,7 +227,7 @@ impl Game {
         let mut loot_vm = HashMap::new();
         for w in [Wpn::Pistol, Wpn::Rifle, Wpn::Sniper, Wpn::Rpg, Wpn::Minigun] { loot_vm.insert(w, vm_ids(r, &guns::loot_vm(w))); }
         let ids = Ids {
-            sphere: r.add_mesh(&guns::unit_sphere()), bean: r.add_mesh(&guns::jellybean()), rocket: r.add_mesh(&guns::rocket()), marker: r.add_mesh(&guns::marker()), shield: r.add_mesh(&guns::shield()),
+            board: r.add_mesh(&guns::clipboard()), sphere: r.add_mesh(&guns::unit_sphere()), bean: r.add_mesh(&guns::jellybean()), rocket: r.add_mesh(&guns::rocket()), marker: r.add_mesh(&guns::marker()), shield: r.add_mesh(&guns::shield()),
             chute: r.add_mesh(&guns::parachute()), scooter: r.add_mesh(&guns::scooter()), reticle: r.add_mesh(&guns::reticle()), gear, gun, vm: guns::player_guns().iter().map(|v| vm_ids(r, v)).collect(), loot_vm,
         };
         let m = mods(&profile);
@@ -232,7 +239,7 @@ impl Game {
             safe: Vec3::ZERO, mantle: None, intro: None, near_pick: None, guns: base_guns(), gi: 0, last_gi: 0, sw_t: 1.0, sw_to: None, reload_t: 0.0, fire_cool: 0.0, ads_t: 0.0, recoil: 0.0, pump_t: 0.0, sway_x: 0.0, sway_y: 0.0, cross_bloom: 0.0, barrel_spin: 0.0,
             bark_cd: 0.0, chain_n: 0, chain_t: 0.0, next_id: 1, rush_fx: 0.0,
             bears: Vec::new(), dying: Vec::new(), props: Vec::new(), shots: Vec::new(), ebullets: Vec::new(), bits: Vec::new(), debris: Vec::new(), chunks: Vec::new(), sparks: Vec::new(), splats: Vec::new(), beams: Vec::new(), booms: Vec::new(), flashes: Vec::new(), lights_tmp: Vec::new(), pending_booms: Vec::new(),
-            floats: Vec::new(), bubbles: Vec::new(), feed: Vec::new(), announce: (String::new(), 0, 9.0), card: (String::new(), String::new(), String::new(), 0.0), radio_q: Vec::new(), radio: ("", 0.0), hit_mark: (9.0, false, false), dmg_dirs: Vec::new(),
+            floats: Vec::new(), bubbles: Vec::new(), feed: Vec::new(), announce: (String::new(), 0, 9.0), card: (String::new(), String::new(), String::new(), 0.0), radio_q: Vec::new(), radio: ("", 0.0), hit_mark: (9.0, false, false), dmg_dirs: Vec::new(), note: 0.0,
             vm_sun: 1.0, sun_t: 0.0, sun_hit: 1.0, cam_pos: v3(0.0, 5.0, 15.0), cam_rot: Vec3::ZERO, fov: 55.0, cam_fwd: Vec3::NEG_Z, cam_right: Vec3::X, cam_up: Vec3::Y, gun_pos: Vec3::ZERO, gun_rot: Vec3::ZERO, dot_off: Vec2::ZERO, scoped: false,
             draws: Vec::new(), vm_draws: Vec::new(), gummies: Vec::new(), sprites: Vec::new(), lights: Vec::new(), spheres: Vec::new(), decals: Mesh::default(), extra: Vec::new(),
         };
@@ -265,7 +272,7 @@ impl Game {
     pub fn say(&mut self, bear: &Bear, text: &str, force: bool) {
         if !force && self.bark_cd > 0.0 { return; }
         self.bark_cd = 1.4;
-        if self.bubbles.len() >= 3 { self.bubbles.remove(0); }
+        self.bubbles.retain(|u| u.bear != bear.id); if self.bubbles.len() >= 5 { self.bubbles.remove(0); }
         self.bubbles.push(Bubble { text: text.to_string(), bear: bear.id, pos: bear.pos, s: bear.s, t: 0.0 });
         let sp = self.audio.sp(bear.pos.x, bear.pos.z);
         self.audio.babble(sp, 1.25 / bear.s.sqrt());
@@ -317,6 +324,7 @@ impl Game {
         if !rushing || self.guns[gi].loot.is_some() { self.guns[gi].ammo -= 1; }
         let g = self.guns[gi].clone();
         self.fire_cool = g.rate / if rushing { 1.5 } else { 1.0 };
+        if gi > 0 { let p = self.player.pos; self.wake(p, 40.0); } // only the carbine is quiet
         self.recoil = (self.recoil + g.kick * 0.55).min(1.6); self.kick_pitch += g.kick * 0.011; self.kick_yaw += rr(-1.0, 1.0) * g.kick * 0.004; self.cross_bloom = (self.cross_bloom + g.kick * 0.3).min(1.0);
         self.trauma = (self.trauma + g.kick * 0.035).min(1.0);
         if g.rocket { self.audio.egun(3, HERE); } else if g.lead { self.audio.egun(match g.loot { Some(Wpn::Pistol) => 0, Some(Wpn::Sniper) => 2, _ => 1 }, HERE); }
@@ -405,12 +413,12 @@ impl Game {
     /// Somewhere a bear could come from: far enough to walk, out of your sight if at all possible. Marksmen look for a place with a view.
     fn spawn_spot(&self, kind: Kind) -> Vec3 {
         let (pp, big) = (self.player.pos, kind == Kind::Boss); let eye = pp + Vec3::Y * 1.4; let (lo, hi) = if big { (12.0, 70.0) } else { (22.0, 52.0) };
-        let mut best = (f32::MIN, v3(SPAWN.0, 0.0, SPAWN.1 - 25.0));
+        let mut best = (f32::MIN, v3(SPAWN.0, 0.0, SPAWN.1 - 25.0)); let home = self.goal().map(|g| (g, g.distance(pp))); // on your way out they come from ahead
         for _ in 0..400 {
             let Some(p) = self.world.nav.random(rnd(), lo, hi, big) else { continue };
             let d = (p.x - pp.x).hypot(p.z - pp.z); if d < 12.0 || (self.bears.iter().any(|b| b.pos.distance_squared(p) < 4.0)) { continue; }
             let sight = self.world.seg_blocked(p + Vec3::Y * 1.5, eye) < 0.0;
-            let v = match kind { Kind::Sniper | Kind::Rpg => if sight && d > 20.0 { 30.0 + (p.y - pp.y).clamp(-3.0, 9.0) * 2.0 } else { 0.0 }, Kind::Boss => 0.0, _ => if sight { -40.0 } else { 0.0 } } + rnd() * 12.0 - (d - 30.0).abs() * 0.3;
+            let v = match kind { Kind::Sniper | Kind::Rpg => if sight && d > 20.0 { 30.0 + (p.y - pp.y).clamp(-3.0, 9.0) * 2.0 } else { 0.0 }, Kind::Boss => 0.0, _ => if sight { -40.0 } else { 0.0 } } + rnd() * 12.0 - (d - 30.0).abs() * 0.3 + home.map_or(0.0, |(g, l)| ((l - g.distance(p)) * 0.3).clamp(-9.0, 6.0));
             if v > best.0 { best = (v, p); }
             if v > 6.0 && !matches!(kind, Kind::Sniper | Kind::Rpg) { break; }
         }
@@ -449,7 +457,7 @@ impl Game {
     fn enemy_shoot(&mut self, b: &mut Bear) {
         let t = b.t;
         let m = b.muzzle(self.ids.gun[&t.weapon].muzzle);
-        b.kick = 1.0;
+        b.kick = 1.0; self.wake(b.pos, 18.0);
         self.flashes.push(Flash { pos: m, t: 0.06, size: 0.28 * b.s });
         self.light(m, v3(1.0, 0.75, 0.45) * 5.0, 10.0);
         let sp = self.audio.sp(m.x, m.z);
@@ -489,11 +497,12 @@ impl Game {
                 b.think_t = rr(0.3, 0.55);
                 b.los = self.world.seg_blocked(b.pos + Vec3::Y * 1.5 * b.s, v3(pp.x, pp.y + self.player.h * 0.82, pp.z)) < 0.0;
                 if chance(0.22) { b.strafe = -b.strafe; }
-                if b.los && !b.seen { b.seen = true; if chance(0.5) { self.say(&b, pick(&L_SPOT), false); } }
+                if b.los && !b.seen && b.awake { b.seen = true; if chance(0.5) { self.say(&b, pick(&L_SPOT), false); } }
                 let c = b.pos + Vec3::Y * b.s;
                 let lit = self.world.seg_blocked(c, c + self.pal.sun_dir * 140.0) < 0.0;
                 b.sun = damp(b.sun, if lit { 1.0 } else { 0.0 }, 4.0, 0.4);
             }
+            if !b.awake { self.calm(&mut b, dt, dist, Vec2::new(dx, dz)); self.bears[i] = b; i += 1; continue; }
             // where it wants to be: straight at you, a comfortable distance away, or wherever the way to you leads
             let (mut mx, mut mz, mut sp, mut face) = (0.0, 0.0, b.speed, v3(dx, 0.0, dz)); let level = (pp.y - b.pos.y).abs() < 1.2;
             let (rmin, rmax) = t.range; let hunt = if b.melee { !(b.los && level && dist < 9.0) } else { !b.los || dist > rmax };
@@ -583,7 +592,7 @@ impl Game {
     fn hit_bear(&mut self, i: usize, zone: Zone, dmg: f32, dir: Vec3, pos: Vec3, src: Src) {
         if src == Src::Shot { self.stats.hits += 1; }
         let mut b = self.bears[i];
-        b.jv += 7.0; b.seen = true;
+        b.jv += 7.0; b.seen = true; let easy = !b.awake && b.tell < 0.0; if !b.awake && b.line.is_empty() { b.line = pick(&L_HIT); }
         let dl = dir.x.hypot(dir.z).max(1e-4);
         let k = match src { Src::Shot => 3.5, Src::Melee => 2.0, _ => 9.0 } / b.s;
         b.kx += dir.x / dl * k; b.kz += dir.z / dl * k;
@@ -594,7 +603,7 @@ impl Game {
             return;
         }
         let crit = zone == Zone::Head;
-        let d = dmg * if crit { self.m.head_mul } else { 1.0 };
+        let d = if crit && easy { b.hp } else { dmg * if crit { self.m.head_mul } else { 1.0 } }; // one to the head will do as long as he suspects nothing
         b.hp -= d; b.flash = 0.12; self.bears[i] = b;
         self.burst(pos, b.color, if crit { 5 } else { 3 }, 0.09 * b.s.sqrt(), 4.5);
         if src != Src::Ff {
@@ -602,20 +611,21 @@ impl Game {
             if src == Src::Shot || src == Src::Melee { self.hit_mark = (0.0, crit, b.hp <= 0.0); if crit { self.audio.head(); } else { self.audio.hit(); } }
         }
         if b.hp <= 0.0 { self.kill_bear(i, crit && src == Src::Shot, dir, src); }
-        else if chance(0.12) { self.say(&b, pick(if src == Src::Ff { &L_FF[..] } else { &L_HIT[..] }), false); }
+        else if b.awake && chance(0.12) { self.say(&b, pick(if src == Src::Ff { &L_FF[..] } else { &L_HIT[..] }), false); }
     }
     fn disarm(&mut self, i: usize, dir: Vec3) {
         let mut b = self.bears[i];
         let dl = dir.x.hypot(dir.z).max(1e-4);
         b.armed = false; b.melee = true; b.speed *= 1.55;
         self.end_attack(&mut b, 0.0);
+        let line = pick(&L_DISARM); if !b.awake && b.tell < 0.0 { b.line = line; }
         self.bears[i] = b;
         let arm = b.zone(-0.5, 1.18, 0.2);
         let loot = (b.t.weapon != Wpn::Knife).then_some(Loot::Gun(b.t.weapon));
         self.add_debris(DebrisKind::Arm(b.color, Some(b.t.weapon)), arm, v3(dir.x / dl * 3.0 + rr(-2.0, 2.0), rr(6.0, 9.0), dir.z / dl * 3.0 + rr(-2.0, 2.0)), 4.5, 0.2 * b.s, b.s, loot);
         self.stats.disarms += 1;
         let pts = if self.m.smile { 150 } else { 50 };
-        self.score += pts; self.announce("DISARMED", 2); self.audio.disarm(); self.say(&b, pick(&L_DISARM), true); self.hitstop = self.hitstop.max(0.05);
+        self.score += pts; self.announce("DISARMED", 2); self.audio.disarm(); if b.awake { self.say(&b, line, true); } self.hitstop = self.hitstop.max(0.05);
         self.burst(arm, b.color, 6, 0.1, 5.0); self.float_text(arm, format!("+{pts}"), 2, 1.0);
         if self.m.smile { self.drop_bits(b.pos, b.color, 3); }
     }
@@ -634,17 +644,20 @@ impl Game {
         if ups > 0 { let msg = format!("LEVEL UP · {}", rank_name(self.profile.level).to_uppercase()); self.announce(&msg, 1); self.audio.levelup(); self.player.hp = (self.player.hp + 40.0).min(self.m.max_hp); }
         else if let Some(sname) = streak(self.combo) { self.announce(sname, if self.combo >= 5 { 1 } else { 0 }); }
         let tag = match src { Src::Ff => "FRIENDLY FIRE  ", Src::Melee => "MELEE  ", _ if crit => "HEADSHOT  ", _ => "" };
-        self.feed.insert(0, (format!("{tag}{}{}  +{pts}", if b.elite { "Target " } else { "" }, t.name), 0.0));
+        let name = self.run.as_ref().and_then(|r| r.plan?.parade?.names.get((b.rank as usize).wrapping_sub(1))).map_or(t.name, |n| n.name);
+        self.feed.insert(0, (format!("{tag}{}{name}  +{pts}", if b.elite { "Target " } else { "" }), 0.0));
         self.feed.truncate(5);
         self.float_text(p + Vec3::Y * 1.5 * b.s, format!("+{pts}"), 2, 1.1);
         self.hitstop = self.hitstop.max(if b.kind == Kind::Boss { 0.25 } else if crit { 0.07 } else { 0.045 });
         self.trauma = (self.trauma + if b.kind == Kind::Boss { 0.7 } else { 0.12 }).min(1.0);
         if self.m.chain && self.player.rush > 0.0 { self.pending_booms.push(p + Vec3::Y * 0.9 * b.s); }
-        if chance(0.14) { self.bark_cd = 0.0; self.say(&b, pick(&L_DIE), true); }
-        else if !self.bears.is_empty() && chance(0.3) { let o = pick(&self.bears); self.say(&o, pick(&L_ALLY), false); }
+        self.missed(&b);
+        if b.awake && chance(0.14) { self.bark_cd = 0.0; self.say(&b, pick(&L_DIE), true); }
+        else if !self.bears.is_empty() && chance(0.3) { let o = pick(&self.bears); if o.awake { self.say(&o, pick(&L_ALLY), false); } }
+        if b.kind == Kind::Sarge { self.debris.push(Debris { kind: DebrisKind::List, pos: p + Vec3::Y * 1.4, vel: v3(0.0, 5.0, 0.0), rot: v3(-PI / 2.0, 0.0, 0.3), w: Vec3::ZERO, life: 1e9, r: 0.06, s: b.s, shrink: 1.0, loot: Some(Loot::List) }); self.slow_t = self.slow_t.max(0.7); }
         if b.elite { if let Some(run) = self.run.as_mut() { run.killed += 1; let msg = format!("TARGET DOWN  {}/{}", run.killed, run.count); self.announce(&msg, 1); } }
         if b.kind == Kind::Boss { self.announce("THE KING IS JELLY", 1); self.slow_t = self.slow_t.max(1.2); }
-        let last = self.bears.is_empty() && self.run.as_ref().is_some_and(|r| r.queue.is_empty() && r.typ != RunType::Survive && r.typ != RunType::Hunt);
+        let last = self.bears.is_empty() && self.run.as_ref().is_some_and(|r| r.queue.is_empty() && !matches!(r.typ, RunType::Survive | RunType::Hunt | RunType::Steps));
         if last { self.slow_t = self.slow_t.max(0.8); }
         if crit && b.kind != Kind::Boss && b.head { // the head pops clean off; the body staggers on for a moment
             b.head = false;
@@ -690,14 +703,14 @@ impl Game {
             if d.pos.y < fl { d.pos.y = fl; d.vel.y *= -0.42; d.vel.x *= 0.6; d.vel.z *= 0.6; d.w *= 0.55; }
             d.life -= dt;
             if d.life < 0.4 { d.shrink = (d.shrink * (1.0 - dt * 6.0)).max(0.0); }
-            if d.loot.is_some() { let dd = (d.pos.x - pp.x).hypot(d.pos.z - pp.z); if dd < best && (pp.y - d.pos.y).abs() < 2.6 { best = dd; self.near_pick = Some(i); } }
+            if let Some(l) = d.loot { let dd = (d.pos.x - pp.x).hypot(d.pos.z - pp.z) * if l == Loot::List { 0.6 } else { 1.0 }; if dd < best && (pp.y - d.pos.y).abs() < 2.6 { best = dd; self.near_pick = Some(i); } }
             if d.life <= 0.0 { self.debris.remove(i); if let Some(n) = self.near_pick.as_mut() { if *n > i { *n -= 1; } else if *n == i { self.near_pick = None; } } }
         }
     }
     pub fn take_loot(&mut self) {
         let Some(i) = self.near_pick else { return };
         if i >= self.debris.len() { return; }
-        match self.debris[i].loot { Some(Loot::Armor) => { self.player.armor = (self.player.armor + 50.0).min(100.0); self.announce("+50 ARMOR", 2); self.audio.pickup(); } Some(Loot::Gun(w)) => self.equip_loot(w), None => return }
+        match self.debris[i].loot { Some(Loot::Armor) => { self.player.armor = (self.player.armor + 50.0).min(100.0); self.announce("+50 ARMOR", 2); self.audio.pickup(); } Some(Loot::Gun(w)) => self.equip_loot(w), Some(Loot::List) => { if let Some(r) = self.run.as_mut() { r.list = true; } self.note = 13.0; self.audio.pickup(); } None => return }
         self.debris.remove(i); self.near_pick = None;
     }
 
@@ -732,7 +745,7 @@ impl Game {
     }
     pub fn explode(&mut self, pos: Vec3, radius: f32, bear_dmg: f32, player_dmg: f32, by_player: bool, shot_down: bool) {
         let sp = self.audio.sp(pos.x, pos.z);
-        self.audio.boom(sp);
+        self.audio.boom(sp); self.wake(pos, 45.0);
         let pinkish = by_player && !shot_down;
         self.booms.push(Boom { pos, r: radius, t: 0.0, color: if pinkish { v3(4.0, 1.6, 3.2) } else { v3(4.5, 2.4, 0.8) } });
         for _ in 0..46 { self.sparks.push(Spark { pos, vel: v3(rr(-1.0, 1.0), rr(-0.2, 1.0), rr(-1.0, 1.0)) * 14.0, size: rr(0.05, 0.14), life: rr(0.3, 0.9), max: 0.9, color: lin(if pinkish { pick(&CANDY) } else { 0xffb347 }) * 3.5, grav: 7.0, smoke: false }); }
@@ -767,7 +780,7 @@ impl Game {
         if self.player.hp <= 0.0 {
             let wind = self.m.wind && self.run.as_ref().is_some_and(|r| !r.wind);
             if wind { if let Some(r) = self.run.as_mut() { r.wind = true; } self.player.hp = 30.0; self.player.sugar = 100.0; self.player.iframes = 1.0; self.start_rush(); self.announce("SECOND WIND", 1); }
-            else { self.player.hp = 0.0; self.state = State::Dead; self.dead_t = 2.2; self.audio.over(); self.audio.music(0.15); let m = self.run.as_ref().is_some_and(|r| r.mission.is_some()); self.announce(if m { "MISSION FAILED" } else { "CHEWED UP" }, 0); }
+            else { self.player.hp = 0.0; let (m, back) = self.run.as_ref().map_or((false, false), |r| (r.mission.is_some() && r.save.is_none(), r.save.is_some())); self.state = State::Dead; self.dead_t = if back { 1.7 } else { 2.2 }; self.audio.over(); self.audio.music(0.15); self.announce(if m { "MISSION FAILED" } else { "CHEWED UP" }, 0); }
         }
     }
     fn drop_bits(&mut self, p: Vec3, color: u32, n: u32) { for _ in 0..n { self.bits.push(Bit { pos: p + Vec3::Y * 0.8, vel: v3(rr(-4.0, 4.0), rr(5.0, 9.0), rr(-4.0, 4.0)), t: 0.0, color }); } }
@@ -796,7 +809,7 @@ impl Game {
     fn clear_all(&mut self) {
         self.bears.clear(); self.dying.clear(); self.props.clear(); self.shots.clear(); self.ebullets.clear(); self.bits.clear(); self.debris.clear(); self.chunks.clear(); self.sparks.clear(); self.splats.clear();
         self.beams.clear(); self.booms.clear(); self.flashes.clear(); self.lights_tmp.clear(); self.pending_booms.clear(); self.floats.clear(); self.bubbles.clear(); self.feed.clear(); self.radio_q.clear(); self.radio = ("", 0.0); self.dmg_dirs.clear();
-        self.tokens = 0; self.near_pick = None;
+        self.tokens = 0; self.near_pick = None; self.note = 0.0;
     }
     pub fn obj_text(&self) -> String {
         let Some(run) = &self.run else { return String::new() };
@@ -806,6 +819,7 @@ impl Game {
             RunType::Arcade => format!("WAVE {} · {left} HOSTILES", self.wave.max(1)),
             RunType::Survive => { let t = run.timer.max(0.0).ceil() as u32; format!("SURVIVE · {}:{:02}", t / 60, t % 60) }
             RunType::Hunt => format!("{} · {}/{}", run.label.to_uppercase(), run.killed, run.count),
+            RunType::Steps => self.step_text(),
             _ => format!("WAVE {}/{} · {left} HOSTILES", self.wave.max(1), run.waves.len()),
         }
     }
@@ -826,14 +840,17 @@ impl Game {
             Some(Obj::Boss(w)) => (RunType::Boss, w, &[], 10, Kind::Grunt, 0, "", 0.0),
             Some(Obj::Survive { time, cap, mix }) => (RunType::Survive, &[], mix, *cap, Kind::Grunt, 0, "", *time),
             Some(Obj::Hunt { target, count, label, cap, mix }) => (RunType::Hunt, &[], mix, *cap, *target, *count, label, 0.0),
+            Some(Obj::Steps(_)) => (RunType::Steps, &[], &[], 0, Kind::Grunt, 0, "", 0.0),
             None => (RunType::Arcade, &[], &[], 14, Kind::Grunt, 0, "", 0.0),
         };
-        self.run = Some(Run { mission: m, typ, waves, mix, cap, target, count, label, wave_i: -1, queue: Vec::new(), spawn_t: 2.5, break_t: 2.4, timer, killed: 0, spawned: 0, target_t: 3.5, candy: 0, xp: 0, level_ups: 0, done: false, end_t: 0.0, wind: false, seen: HashSet::new(), t: 0.0 });
+        self.run = Some(Run { mission: m, typ, waves, mix, cap, target, count, label, wave_i: -1, queue: Vec::new(), spawn_t: 2.5, break_t: 2.4, timer, killed: 0, spawned: 0, target_t: 3.5, candy: 0, xp: 0, level_ups: 0, done: false, end_t: 0.0, wind: false, seen: HashSet::new(), t: 0.0,
+            plan: None, step: 0, goals: Vec::new(), hold: 0.0, save: None, roll: Roll::default(), alarm: false, list: false, first: 0, talk: Vec::new() });
+        if let Some(Obj::Steps(p)) = m.map(|x| &x.obj) { self.garrison(p); }
         let sdv = match m { Some(x) => x.insert == Insert::Sdv, None => chance(0.5) };
         self.intro = Some(Intro { sdv, t: 0.0, dur: if sdv { 9.5 } else { 8.0 }, wet: false });
         if sdv { self.player.pitch = 0.04; self.audio.dive(); } else { self.player.pitch = -0.5; self.audio.wind(); }
         self.state = State::Playing; self.want_capture = true;
-        match m { Some(x) => { self.show_card(&format!("MISSION {}", x.id), x.title, &x.obj_line()); self.radio_q.extend(x.radio.iter()); } None => self.show_card("ARCADE", "Endless", "How long can you last?") }
+        match m { Some(x) => { self.show_card(&format!("MISSION {}", x.no()), x.title, &x.obj_line()); self.radio_q.extend(x.radio.iter()); } None => self.show_card("ARCADE", "Endless", "How long can you last?") }
         self.card.3 = self.card.3.max(self.intro.as_ref().unwrap().dur - 2.5);
         self.audio.wave(); self.audio.music(0.6); self.audio.muffle(false); self.muffled = false;
     }
@@ -853,9 +870,9 @@ impl Game {
     }
     fn update_run(&mut self, dt: f32) {
         let Some(run) = self.run.as_mut() else { return };
-        let weighted = |mix: Mix| -> Kind { let n: u32 = mix.iter().map(|m| m.1).sum(); let mut r = rnd() * n as f32; for &(k, c) in mix { r -= c as f32; if r < 0.0 { return k; } } mix[0].0 };
         let plain = self.bears.iter().filter(|b| !b.elite).count();
         match run.typ {
+            RunType::Steps => self.update_steps(dt),
             RunType::Survive | RunType::Hunt => {
                 run.spawn_t -= dt;
                 let spawn = run.spawn_t <= 0.0 && plain < run.cap;
@@ -888,9 +905,7 @@ impl Game {
         let Some(run) = self.run.as_mut() else { return };
         if run.done { return; }
         run.done = true; run.end_t = 3.4; self.slow_t = 1.4;
-        let bears = std::mem::take(&mut self.bears);
-        for b in &bears { self.burst_bear(b, true); }
-        self.ebullets.clear(); self.tokens = 0;
+        if run.plan.is_some() { self.get_away(); } else { let bears = std::mem::take(&mut self.bears); for b in &bears { self.burst_bear(b, true); } self.ebullets.clear(); self.tokens = 0; }
         self.announce("MISSION COMPLETE", 1); self.audio.win(); self.audio.music(0.3);
     }
     fn finish_run(&mut self, win: bool) {
@@ -898,9 +913,9 @@ impl Game {
         let m = run.mission;
         let mut r = Results { win, mission: m, score: self.score, wave: self.wave, stats: self.stats, candy: run.candy, xp: run.xp, stars: 0, bonus: Vec::new(), unlock: None, level_ups: run.level_ups, new_best: false, age: 0.0 };
         if let (Some(m), true) = (m, win) {
-            let (b1, b2, first) = (self.player.hp >= self.m.max_hp * 0.5, self.stats.heads >= m.heads, self.profile.stars(m.id) == 0);
+            let (b1, b2, first) = (self.player.hp >= self.m.max_hp * 0.5, if run.plan.is_some() { !run.alarm } else { self.stats.heads >= m.heads }, self.profile.stars(m.id) == 0);
             r.stars = 1 + b1 as u32 + b2 as u32;
-            r.bonus = vec![("Mission complete".into(), true), ("Finish with 50%+ health".into(), b1), (format!("{} headshots ({})", m.heads, self.stats.heads), b2)];
+            r.bonus = m.stars().into_iter().zip([true, b1, b2]).collect(); if run.plan.is_none() { r.bonus[2].0 += &format!(" ({})", self.stats.heads); }
             r.candy += (m.candy as f32 * if first { 1.0 } else { 0.4 } * (1.0 + 0.25 * (r.stars - 1) as f32)).round() as u32;
             let bx = (m.xp as f32 * if first { 1.0 } else { 0.4 }).round() as u32;
             r.xp += bx; r.level_ups += self.profile.add_xp(bx);
@@ -930,7 +945,7 @@ impl Game {
         if self.state != State::Playing || self.player.sugar < 100.0 || self.player.rush > 0.0 { return; }
         self.player.rush = self.m.rush_time; self.audio.rush_on(); self.announce("SUGAR RUSH", 3); self.reload_t = 0.0;
         for g in self.guns.iter_mut() { if g.loot.is_none() { g.ammo = g.clip; } }
-        if !self.bears.is_empty() { let b = pick(&self.bears); self.say(&b, pick(&L_RUSH), true); }
+        if self.hunted() { let b = pick(&self.bears); if b.awake { self.say(&b, pick(&L_RUSH), true); } }
     }
     pub fn pause(&mut self) { if self.state != State::Playing { return; } self.state = State::Paused; self.screens = vec![Screen::Pause]; self.want_capture = false; self.audio.muffle(true); }
     pub fn resume(&mut self) { if self.state != State::Paused { return; } self.state = State::Playing; self.screens.clear(); self.want_capture = true; self.audio.muffle(self.player.rush > 0.0); }
@@ -1126,7 +1141,7 @@ impl Game {
                 self.clock += rdt; self.dead_t -= rdt;
                 self.cam_pos.y = damp(self.cam_pos.y, self.player.pos.y + 0.45, 4.0, rdt); self.cam_rot.z = damp(self.cam_rot.z, 0.55, 3.0, rdt);
                 self.idle_fx(rdt * 0.3); self.hurt_flash = (self.hurt_flash - rdt).max(0.0);
-                if self.dead_t <= 0.0 { self.finish_run(false); }
+                if self.dead_t <= 0.0 && !self.reload_step() { self.finish_run(false); }
             }
             State::Results => { self.idle_fx(rdt * 0.3); if let Some(r) = self.results.as_mut() { let before = r.age; r.age += rdt; if r.win { for i in 0..r.stars { let at = 0.5 + i as f32 * 0.38; if before < at && r.age >= at { self.audio.star(i); } } } } }
             State::Paused => {}
@@ -1170,7 +1185,9 @@ impl Game {
             let owned: Vec<usize> = (0..self.guns.len()).filter(|&i| self.guns[i].owned).collect();
             if let Some(at) = owned.iter().position(|&i| i == self.sw_to.unwrap_or(self.gi)) { let n = owned.len(); self.switch_to(owned[(at + if inp.wheel > 0.0 { 1 } else { n - 1 }) % n]); }
         }
-        self.update_player(pdt, rdt, inp); self.update_gun(pdt, rdt, inp); self.update_shots(pdt);
+        self.note = (self.note - rdt).max(0.0);
+        if self.leaving() { self.update_outro(rdt); } else { self.update_player(pdt, rdt, inp); self.update_gun(pdt, rdt, inp); }
+        self.update_shots(pdt);
         self.sun_t -= rdt;
         if self.sun_t <= 0.0 { self.sun_t = 0.12; let e = self.cam_pos; self.sun_hit = if self.world.seg_blocked(e, e + self.pal.sun_dir * 140.0) < 0.0 { 1.0 } else { 0.0 }; }
         self.vm_sun = damp(self.vm_sun, self.sun_hit, 6.0, rdt);
@@ -1190,7 +1207,7 @@ impl Game {
         self.hp_ghost = hp_p.max(damp(self.hp_ghost, hp_p, 2.5, rdt));
         self.audio.set_listener(self.player.pos.x, self.player.pos.z, self.player.yaw); self.audio.rate = lerp(1.0, 0.62, self.rush_fx);
         if rushing != self.muffled { self.muffled = rushing; self.audio.muffle(rushing); }
-        if !self.run.as_ref().is_some_and(|r| r.done) { self.audio.music(if self.player.rush > 0.0 { 1.0 } else if !self.bears.is_empty() { (0.55 + self.bears.len() as f32 * 0.07).min(1.0) } else { 0.4 }); }
+        if !self.run.as_ref().is_some_and(|r| r.done) { self.audio.music(if self.player.rush > 0.0 { 1.0 } else if self.hunted() { (0.55 + self.bears.iter().filter(|b| b.awake).count() as f32 * 0.07).min(1.0) } else if self.bears.is_empty() { 0.4 } else { 0.2 }); }
     }
 
     // ───────────────────────── scene assembly ─────────────────────────
@@ -1219,6 +1236,7 @@ impl Game {
             if let Some(br) = gid.barrels { self.draws.push(Draw { mesh: br, inst: Inst::new(hand * Mat4::from_rotation_z(b.spin)) }); }
         }
         if b.t.shield { self.draws.push(Draw { mesh: self.ids.shield, inst: Inst::new(pose.hand_xf(false) * Mat4::from_translation(guns::SHIELD_OFFSET)) }); }
+        if b.kind == Kind::Sarge { self.draws.push(Draw { mesh: self.ids.board, inst: Inst::new(pose.hand_xf(false) * guns::board_grip()) }); }
         if b.elite { let m = Mat4::from_translation(v3(b.pos.x, b.pos.y + (2.75 + (self.clock * 3.0).sin() * 0.1) * s, b.pos.z)) * Mat4::from_rotation_y(self.clock * 3.0) * Mat4::from_scale(Vec3::splat(s)); self.draws.push(Draw { mesh: self.ids.marker, inst: Inst::new(m) }); }
     }
     fn sprite(&mut self, pos: Vec3, size: f32, color: Vec3, alpha: f32, kind: f32, axis: Vec3) { self.sprites.push(Sprite { pos: pos.to_array(), size, color: [color.x, color.y, color.z, alpha], axis: axis.to_array(), kind }); }
@@ -1254,6 +1272,7 @@ impl Game {
             match d.kind {
                 DebrisKind::Gun(w) => { self.draws.push(Draw { mesh: self.ids.gun[&w].body, inst: Inst::new(xf) }); }
                 DebrisKind::Shield => self.draws.push(Draw { mesh: self.ids.shield, inst: Inst::new(xf) }),
+                DebrisKind::List => self.draws.push(Draw { mesh: self.ids.board, inst: Inst::new(xf) }),
                 DebrisKind::Arm(color, w) => {
                     let model = xf * Mat4::from_translation(v3(0.0, -0.6, 0.0));
                     let mut prims = [Vec4::ZERO; 32]; prims[0] = v3(0.0, 0.6, -0.18).extend(1.0); prims[1] = v3(0.0, 0.6, 0.18).extend(0.15);
@@ -1322,7 +1341,7 @@ impl Game {
         self.spheres.sort_by(|a, b| a[0].truncate().distance_squared(cam).total_cmp(&b[0].truncate().distance_squared(cam)));
         self.spheres.truncate(48);
         // the weapon in your hands
-        if self.state != State::Menu && self.intro.is_none() && !self.scoped && self.run.is_some() {
+        if self.state != State::Menu && self.intro.is_none() && !self.scoped && self.run.is_some() && !self.leaving() {
             let gi = self.gi.min(self.guns.len() - 1);
             let base = Mat4::from_translation(self.gun_pos) * Mat4::from_euler(EulerRot::XYZ, self.gun_rot.x, self.gun_rot.y, self.gun_rot.z) * Mat4::from_rotation_y(PI);
             let (body, pump, ball, barrels, dot_z, sight_y) = { let v = self.vm(gi); (v.body, v.pump, v.ball, v.barrels, v.dot_z, v.sight_y) };
@@ -1350,7 +1369,7 @@ impl Game {
     }
     pub fn loot_name(&self) -> Option<&'static str> {
         let d = self.debris.get(self.near_pick?)?;
-        match d.loot? { Loot::Armor => Some("Riot shield plating  +50 armor"), Loot::Gun(w) => Some(loot_gun(w).name) }
+        match d.loot? { Loot::Armor => Some("Riot shield plating  +50 armor"), Loot::Gun(w) => Some(loot_gun(w).name), Loot::List => Some("the list") }
     }
     pub fn boss_hp(&self) -> Option<f32> { let (mut h, mut m) = (0.0, 0.0); for b in &self.bears { if b.kind == Kind::Boss { h += b.hp.max(0.0); m += b.max_hp; } } (m > 0.0).then_some(h / m) }
 }

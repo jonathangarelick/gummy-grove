@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Kind { Grunt, Knife, Rifle, Shield, Rpg, Sniper, Boss }
+pub enum Kind { Grunt, Knife, Rifle, Shield, Rpg, Sniper, Boss, Sarge }
 impl Kind {
-    pub fn plural(self) -> &'static str { match self { Kind::Grunt => "Pistol Bears", Kind::Knife => "Stabby Runts", Kind::Rifle => "Rifle Bears", Kind::Shield => "Shield Bears", Kind::Rpg => "Rocket Bears", Kind::Sniper => "Sniper Bears", Kind::Boss => "King Gummy" } }
+    pub fn plural(self) -> &'static str { match self { Kind::Grunt => "Pistol Bears", Kind::Knife => "Stabby Runts", Kind::Rifle => "Rifle Bears", Kind::Shield => "Shield Bears", Kind::Rpg => "Rocket Bears", Kind::Sniper => "Sniper Bears", Kind::Boss => "King Gummy", Kind::Sarge => "One Sergeant" } }
     pub fn tip(self) -> &'static str {
         match self {
             Kind::Grunt => "They have pistols. Real ones. Keep moving and their shots will trail behind you.",
@@ -15,6 +15,7 @@ impl Kind {
             Kind::Rpg => "Rocket bears! You can shoot a rocket out of the air. Their friends will not enjoy it.",
             Kind::Sniper => "Sniper lasers. When the beam turns white you have a heartbeat to move.",
             Kind::Boss => "That is King Gummy. He brought a minigun. Get behind a wall when it spins up.",
+            Kind::Sarge => "The one with the clipboard is in charge.",
         }
     }
 }
@@ -52,7 +53,8 @@ impl Profile {
         while self.xp >= xp_for(self.level) { self.xp -= xp_for(self.level); self.level += 1; self.perk_pts += 1; ups += 1; }
         ups
     }
-    pub fn unlocked(&self, mission: u32) -> bool { mission == 1 || self.stars(mission - 1) > 0 }
+    /// Open once the one before it is done (or if it was done before the campaign grew a new beginning).
+    pub fn unlocked(&self, mission: u32) -> bool { let n = number(mission) as usize; n <= 1 || self.stars(mission) > 0 || self.stars(MISSIONS[n - 2].id) > 0 }
     pub fn next_mission(&self) -> Option<&'static Mission> { MISSIONS.iter().find(|m| self.stars(m.id) == 0) }
 }
 pub const RANKS: [&str; 11] = ["Sweet Tooth", "Sugar Scout", "Bean Counter", "Gumshoe", "Sour Soldier", "Taffy Trooper", "Fudge Sergeant", "Caramel Captain", "Licorice Lieutenant", "Candy Commando", "Grove Legend"];
@@ -104,7 +106,24 @@ pub enum Obj {
     Survive { time: f32, cap: usize, mix: Mix },
     Hunt { target: Kind, count: u32, label: &'static str, cap: usize, mix: Mix },
     Boss(&'static [Mix]),
+    Steps(&'static Plan),
 }
+
+// ───────────────────────── missions played as a chain of places ─────────────────────────
+/// A place, in squares of the town plan, so that it stays put however the streets are bent.
+pub type At = (f32, f32);
+/// A bear on guard: where he stands, what he looks at, and the other end of his beat if he walks one.
+pub struct Post { pub kind: Kind, pub at: At, pub look: At, pub beat: Option<At> }
+/// What two guards say to each other, turn by turn, once you are close enough to hear it, and what HQ makes of it.
+pub struct Talk { pub who: [usize; 2], pub say: &'static [&'static str], pub radio: &'static str }
+/// Bears in a row and a sergeant with a list. The names are in the order he reads them; `slot` is the place in the row. A name without a bear is a gap.
+pub struct Parade { pub row: [At; 2], pub chief: At, pub names: &'static [Name] }
+pub struct Name { pub name: &'static str, pub kind: Option<Kind>, pub slot: u32, pub answer: &'static str }
+#[derive(Clone, Copy, PartialEq)]
+pub enum Do { Reach, Roll, Take, /** until so many seconds have passed, or you are so many metres away */ Wait(f32, f32), Flee }
+pub struct Step { pub act: Do, pub at: At, pub roof: bool, pub r: f32, pub label: &'static str, pub radio: &'static [&'static str] }
+/// The whole thing. `chase`: how many come after you at once, how many in all, and who. `bye`: what they shout after you, and what HQ says to that.
+pub struct Plan { pub line: &'static str, pub text: &'static str, pub star: &'static str, pub posts: &'static [Post], pub talk: &'static [Talk], pub parade: Option<&'static Parade>, pub steps: &'static [Step], pub chase: (usize, u32, Mix), pub bye: (&'static str, &'static str) }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Insert { Para, Sdv }
 pub struct Mission {
@@ -112,12 +131,13 @@ pub struct Mission {
     pub brief: &'static str, pub obj: Obj, pub threats: &'static [Kind], pub heads: u32, pub candy: u32, pub xp: u32, pub unlock: Option<&'static str>, pub radio: &'static [&'static str],
 }
 impl Mission {
-    pub fn obj_name(&self) -> &'static str { match self.obj { Obj::Clear(_) => "Eliminate", Obj::Survive { .. } => "Survive", Obj::Hunt { .. } => "Hunt", Obj::Boss(_) => "Boss" } }
+    pub fn obj_name(&self) -> &'static str { match self.obj { Obj::Clear(_) => "Eliminate", Obj::Survive { .. } => "Survive", Obj::Hunt { .. } => "Hunt", Obj::Boss(_) => "Boss", Obj::Steps(_) => "Sneak" } }
     pub fn obj_line(&self) -> String {
         match &self.obj {
             Obj::Survive { time, .. } => format!("Survive for {} seconds", *time as u32),
             Obj::Hunt { count, label, .. } => format!("Eliminate {count} {label}"),
             Obj::Boss(_) => "Defeat the King".into(),
+            Obj::Steps(p) => p.line.into(),
             Obj::Clear(w) => format!("Eliminate all hostiles · {} waves", w.len()),
         }
     }
@@ -126,14 +146,52 @@ impl Mission {
             Obj::Survive { time, .. } => format!("Survive for {} seconds until extraction.", *time as u32),
             Obj::Hunt { count, label, .. } => format!("Eliminate {count} {label}, marked with a gold diamond."),
             Obj::Boss(w) => format!("Fight through {} waves and defeat the King.", w.len()),
+            Obj::Steps(p) => p.text.into(),
             Obj::Clear(w) => format!("Eliminate all hostiles across {} waves.", w.len()),
         }
     }
+    /// What the three stars are for.
+    pub fn stars(&self) -> [String; 3] { ["Complete the mission".into(), "Finish with 50%+ health".into(), if let Obj::Steps(p) = self.obj { p.star.into() } else { format!("{} headshots", self.heads) }] }
+    pub fn no(&self) -> u32 { number(self.id) }
 }
+/// Where a mission comes in the campaign, counting from 1. Its id only names it in the save file.
+pub fn number(id: u32) -> u32 { MISSIONS.iter().position(|m| m.id == id).map_or(0, |i| i as u32 + 1) }
 use Kind::*;
-pub const MISSIONS: [Mission; 8] = [
+const fn on(kind: Kind, at: At, look: At) -> Post { Post { kind, at, look, beat: None } }
+const fn name(name: &'static str, kind: Kind, slot: u32, answer: &'static str) -> Name { Name { name, kind: Some(kind), slot, answer } }
+static ROLL_CALL: Plan = Plan {
+    line: "Get to the football pitch without being noticed", star: "Nobody at the roll call notices you",
+    text: "Get up to the football pitch without being noticed, put a stop to the roll call and bring back the sergeant's list.",
+    posts: &[
+        on(Grunt, (17.5, 52.6), (12.0, 52.2)),                                                          // by the water, with his back to you
+        Post { kind: Grunt, at: (10.5, 41.5), look: (10.5, 47.0), beat: Some((10.5, 47.6)) },           // up and down the long steps
+        on(Grunt, (5.3, 37.4), (6.2, 37.6)), on(Knife, (5.9, 37.7), (5.0, 37.3)),                       // two with time on their hands
+        on(Rifle, (5.5, 30.6), (6.4, 24.0)),                                                            // watching the parade instead of the alley
+    ],
+    talk: &[Talk { who: [2, 3], say: &["DID YOU BRING THE THING?", "WHICH THING?", "...THE CANDLES.", "OH! THOSE THINGS."], radio: "Candles. That is code for something. Note it down." }],
+    parade: Some(&Parade { row: [(5.7, 23.7), (12.6, 23.7)], chief: (9.2, 21.2), names: &[
+        name("BARNABY", Grunt, 2, "HERE!"), name("BIG KEVIN", Rifle, 6, "HERE."), name("TEDDY", Grunt, 0, "PRESENT!"), name("LITTLE KEVIN", Knife, 5, "HERE! DOWN HERE!"),
+        name("STEVE", Grunt, 8, "YO."), name("PIP", Knife, 1, "ME! ME!"), Name { name: "GARY", kind: None, slot: 4, answer: "" }, name("DEREK", Rifle, 3, "SORRY! HERE!"), name("MR. SQUISH", Grunt, 7, "INDEED."),
+    ] }),
+    steps: &[
+        Step { act: Do::Reach, at: (13.5, 50.5), roof: false, r: 4.0, label: "Get off the waterfront", radio: &["Welcome to the Grove, Agent. Nobody knows you are here. I would like to keep it that way.", "Your carbine is quiet. The bears are not. Pop one before he finishes his sentence and nobody else will ever know."] },
+        Step { act: Do::Reach, at: (8.5, 37.5), roof: false, r: 4.0, label: "Go up the hill", radio: &["Something is going on at the football pitch. Up the steps. Hold C to crouch, they see you from half as far."] },
+        Step { act: Do::Reach, at: (7.1, 29.6), roof: true, r: 4.5, label: "Get on a roof above the pitch", radio: &["The pitch is right behind those houses. Get up on a roof. Run at a wall and jump, and you will climb it."] },
+        Step { act: Do::Roll, at: (9.2, 23.0), roof: false, r: 0.0, label: "Pop them after they answer", radio: &["It's a roll call. He never looks up from that list. Wait for a bear to answer, then pop him. Nobody will miss him."] },
+        Step { act: Do::Take, at: (9.2, 21.2), roof: false, r: 0.0, label: "Take the list", radio: &["Saturday. Something is happening on Saturday. Get me that list."] },
+        Step { act: Do::Wait(14.0, 48.0), at: (30.5, 56.0), roof: false, r: 0.0, label: "Walk away. Casually.", radio: &["\"Everyone hides. Lights off. Then we all jump out.\" Agent, that is an ambush.", "\"Do not tell Gary.\" Who is Gary?"] },
+        Step { act: Do::Flee, at: (30.5, 56.0), roof: false, r: 5.0, label: "Back to the water", radio: &["They have found an empty pitch and a lot of jelly. Back to the water, Agent. Run."] },
+    ],
+    chase: (6, 16, &[(Grunt, 4), (Knife, 3), (Rifle, 2)]),
+    bye: ("HE TOOK THE GUEST LIST!", "Good work. Now find out who this Gary is, before Saturday. He is in terrible danger."),
+};
+pub static MISSIONS: [Mission; 9] = [
+    Mission { id: 101, insert: Insert::Sdv, title: "Roll Call", palette: "morning", seed: 5, layout: &[("crates", 6)],
+        brief: "Agent, the Gummy Armed Forces have seized the Grove. Intel confirms they are carrying pistols. Real ones. Supply got you a proper carbine, but the only ammunition left in the Grove is jellybeans. Every morning the bears line up on the football pitch and a sergeant reads out a list. We would like that list. They do not know you are coming.",
+        obj: Obj::Steps(&ROLL_CALL), threats: &[Grunt, Knife, Rifle, Sarge], heads: 0, candy: 150, xp: 220, unlock: None,
+        radio: &[] },
     Mission { id: 1, insert: Insert::Para, title: "Operation Sweet Tooth", palette: "morning", seed: 3, layout: &[],
-        brief: "Agent, the Gummy Armed Forces have seized the Grove. Intel confirms they are carrying pistols. Real ones. Supply got you a proper carbine, but the only ammunition left in the Grove is jellybeans. Clear the square and try not to get eaten.",
+        brief: "So much for nobody knowing you are here. The bears have moved into the square and they are looking for you. Drop in, clear it out and try not to get eaten.",
         obj: Obj::Clear(&[&[(Grunt, 4)], &[(Grunt, 6)]]), threats: &[Grunt], heads: 3, candy: 150, xp: 220, unlock: None,
         radio: &["Boots down, Agent. Shift to sprint, C to slide, right-click to aim.", "Eat the gummy bits they drop. They heal you and fill your Sugar Rush."] },
     Mission { id: 2, insert: Insert::Sdv, title: "Knife Party", palette: "morning", seed: 8, layout: &[("walls", 5), ("crates", 8)],
