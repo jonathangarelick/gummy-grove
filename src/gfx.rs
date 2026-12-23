@@ -95,7 +95,7 @@ fn pass<'a>(colors: &[(&TextureRef, Option<[f64; 4]>)], depth: Option<(&TextureR
     }
     rp
 }
-fn cube(w: u64, h: u64) -> MTLRegion { MTLRegion { origin: MTLOrigin { x: 0, y: 0, z: 0 }, size: MTLSize { width: w, height: h, depth: 1 } } }
+fn whole(w: u64, h: u64) -> MTLRegion { MTLRegion { origin: MTLOrigin { x: 0, y: 0, z: 0 }, size: MTLSize { width: w, height: h, depth: 1 } } }
 fn halton(mut i: u32, b: u32) -> f32 { let (mut f, mut r) = (1.0, 0.0); while i > 0 { f /= b as f32; r += f * (i % b) as f32; i /= b; } r }
 
 struct Targets {
@@ -186,14 +186,14 @@ impl Renderer {
             d.set_texture_type(MTLTextureType::D2Array); d.set_pixel_format(fmt); d.set_width(TEX as u64); d.set_height(TEX as u64); d.set_array_length(LAYERS as u64);
             d.set_mipmap_level_count(10); d.set_usage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
             let t = device.new_texture(&d);
-            for (i, l) in data.iter().enumerate() { t.replace_region_in_slice(cube(TEX as u64, TEX as u64), 0, i as u64, l.as_ptr() as *const _, (TEX * 4) as u64, 0); }
+            for (i, l) in data.iter().enumerate() { t.replace_region_in_slice(whole(TEX as u64, TEX as u64), 0, i as u64, l.as_ptr() as *const _, (TEX * 4) as u64, 0); }
             t
         };
         let single = |fmt: MTLPixelFormat, w: usize, h: usize, bpp: usize, data: &[u8]| {
             let d = TextureDescriptor::new();
             d.set_pixel_format(fmt); d.set_width(w as u64); d.set_height(h as u64); d.set_mipmap_level_count(8); d.set_usage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
             let t = device.new_texture(&d);
-            t.replace_region(cube(w as u64, h as u64), 0, data.as_ptr() as *const _, (w * bpp) as u64);
+            t.replace_region(whole(w as u64, h as u64), 0, data.as_ptr() as *const _, (w * bpp) as u64);
             t
         };
         let (tex_a, tex_n) = (array(RGBA8Unorm_sRGB, &mats.albedo), array(RGBA8Unorm, &mats.nr));
@@ -300,7 +300,7 @@ impl Renderer {
             self.baker.order(self.level.take(), Light { pal: f.pal, lamps });
         }
         if let Some(mut b) = self.baker.poll(wait) {
-            self.put_air(&b.px); self.sheet.replace_region(cube(probe::SHEET[0] as u64, probe::SHEET[1] as u64), 0, b.sheet.as_ptr() as *const _, probe::SHEET[0] as u64 * 4);
+            self.put_air(&b.px); self.sheet.replace_region(whole(probe::SHEET[0] as u64, probe::SHEET[1] as u64), 0, b.sheet.as_ptr() as *const _, probe::SHEET[0] as u64 * 4);
             (b.px, b.sheet) = (Vec::new(), Vec::new()); self.light = Some(b);
         }
         let Some(b) = self.light.as_ref().filter(|b| b.pal == f.pal) else { self.fade = 0.0; return };

@@ -93,12 +93,12 @@ static float3 sky(float3 d, constant Globals& G, bool disc) {
         float2 off = float2(hash21(id + 17.7), hash21(id + 41.3)) * 0.6 + 0.2; float r = length(sp - id - off);
         c += moon * step(0.93, h) * (0.12 + big * big * 2.4) * (1.0 - smoothstep(0.0, 0.10 + 0.12 * big, r)) * mix(float3(1.0, 0.9, 0.78), float3(0.78, 0.88, 1.0), hash21(id + 9.2)) * saturate(d.y * 5.0) * 0.5;
     }
-    float2 uv = d.xz / (d.y + 0.24) * 1.7 + G.camPos.w * float2(0.007, 0.003);
+    float2 uv = d.xz / (d.y + 0.24) * 1.7 + float2(5.5, 14.2) + G.camPos.w * float2(0.007, 0.003);
     float n = puff(uv), cut = 0.86 - G.skyTop.w * 0.56, thick = saturate((n - cut) * 3.4);
     float cl = smoothstep(0.0, 0.2, thick) * smoothstep(0.015, 0.12, d.y);
     if (cl > 0.0) {
-        float lit = saturate(0.5 + (n - puff(uv + G.sunDir.xz * 0.14)) * 3.4) * exp(-thick * 0.8), rim = pow(sd, 10.0) * exp(-thick * 4.0);   // thinner toward the sun: that is the lit side
-        float3 cc = G.shade.rgb * (1.15 - 0.5 * thick) + sun * (0.03 + 0.26 * lit + G.skyMid.w * 1.6 * rim);
+        float lit = smoothstep(-0.08, 0.2, n - puff(uv + G.sunDir.xz * 0.14)) * exp(-thick * 1.2), rim = pow(sd, 10.0) * exp(-thick * 4.0);   // thinner toward the sun: that is the lit side
+        float3 cc = G.shade.rgb * (1.15 - 0.6 * thick) + sun * (0.012 + 0.06 * (1.0 - thick) + 0.24 * lit + G.skyMid.w * 1.5 * rim);
         c = mix(c, mix(horizon(d, G), cc, smoothstep(0.02, 0.22, d.y)), cl * 0.96);
     }
     if (disc) {
@@ -371,7 +371,7 @@ fragment LOut light_fs(FsIn in [[stage_in]], constant Globals& G [[buffer(0)]], 
     float3 f0 = mix(float3(0.04), albedo, metal), diff = albedo * (1.0 - metal);
     if (vm) { diff = diff * 1.35 + 0.006; f0 = max(f0, float3(0.05)); }
     float3 sun = G.sunColor.rgb * G.sunDir.w;
-    float3 col = shade(N, V, Ls, diff, f0, rough) * sun * shadow * tint;
+    float3 col = mix(shade(N, V, Ls, diff, f0, rough), diff * saturate(dot(N, Ls)) / M_PI_F, G.sunColor.w * 0.65) * sun * shadow * tint;   // the moon lights more than it glints, or every damp patch would have a white rim
     // light from all round: sky, whatever the sun and the lamps have bounced off, and far away the lamps themselves
     Spot at = spotOf(vm ? cam : wp, vm ? N * 0.2 : N, G); float near = lampsNear(dist, G);
     float4 lit = airOn(air, at, N, G); float3 irr = lit.rgb; if (near < G.air.x && G.counts.x > G.counts.z) irr += airFar(air, at, N, lit.a, G).rgb * (G.air.x - near);

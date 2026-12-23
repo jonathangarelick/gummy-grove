@@ -53,7 +53,7 @@ pub fn palette(name: &str) -> Palette {
     let d = |x: f32, y: f32, z: f32| Vec3::new(x, y, z).normalize(); let v = Vec3::new;
     match name {
         "sunset" => Palette {
-            top: lin(0x3a5fa0), mid: lin(0xffab68), far: lin(0xc2a0bc), bot: lin(0x7d6a68), shade: lin(0x8f7f9e), clouds: 0.5, haze: 0.0028,
+            top: lin(0x3a5aa6), mid: lin(0xffab68), far: lin(0xb996c0), bot: lin(0x7d6a68), shade: lin(0x716698), clouds: 0.5, haze: 0.0022,
             sun_color: v(1.0, 0.58, 0.28), sun_i: 7.6, sun_dir: d(-62.0, 30.0, 48.0), sun_size: 0.03, glow: 0.5,
             fill: 1.5, exposure: 1.25, night: 0.45, bloom: 0.5, water: lin(0x2f5058), uw: lin(0x3a4a4a), cool: v(0.93, 0.97, 1.12), warm: v(1.05, 1.0, 0.93), sat: 1.0,
         },
@@ -64,7 +64,7 @@ pub fn palette(name: &str) -> Palette {
         },
         "night" => Palette {
             top: lin(0x101f48), mid: lin(0x44598c), far: lin(0x2c3e6c), bot: lin(0x181f34), shade: lin(0x232f50), clouds: 0.35, haze: 0.0035,
-            sun_color: v(0.6, 0.74, 1.0), sun_i: 0.85, sun_dir: d(-42.0, 52.0, -68.0), sun_size: 0.03, glow: 0.5,
+            sun_color: v(0.6, 0.74, 1.0), sun_i: 0.85, sun_dir: d(-42.0, 52.0, -68.0), sun_size: 0.03, glow: 0.32,
             fill: 1.3, exposure: 2.2, night: 1.0, bloom: 0.8, water: lin(0x0e2a38), uw: lin(0x061418), cool: v(0.9, 0.98, 1.14), warm: v(1.04, 1.0, 0.94), sat: 1.0,
         },
         _ => Palette {
