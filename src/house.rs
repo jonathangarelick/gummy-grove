@@ -207,7 +207,7 @@ fn door(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32) {
         let p = [(o.x0, y0), (o.x1, y0), (o.x1, y1), (o.x0, y1)]; k.quad4(m, p.map(|(x, y)| v3(x, y, -dp)), p.map(|(x, y)| uv(x, y)));
     };
     let frame = match r.below(9) {
-        0..=3 => { leaf(k, mat(L_DOOR, c, 0.0, 0.0).tile(1.0), o.y0, o.y1, &|x, y| v2((x - o.x0) / w, (y - o.y0) / (o.y1 - o.y0))); mat(L_WOOD, c, 0.0, 0.0).shade(1.2) }
+        0..=3 => { leaf(k, mat(L_DOOR, c, 0.0, 0.0).tile(1.0), o.y0, o.y1, &|x, y| v2((x - o.x0) / w, (y - o.y0) / (o.y1 - o.y0))); mat(L_FLAT, c, 0.55, 0.0).shade(0.85) }
         4..=5 => {
             leaf(k, mat(L_SHUTTER, c, 0.0, 0.2).shade(1.25), o.y0, o.y1, &|x, y| v2(y, x)); k.rect_xy(mat(L_IRON, c, 0.0, 0.0), o.x0, o.x1, o.y0 + 0.92, o.y0 + 1.04, -dp + 0.012);
             mat(L_IRON, c, 0.0, 0.0).shade(0.85)

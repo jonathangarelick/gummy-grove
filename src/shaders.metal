@@ -139,7 +139,8 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     if (layer == 0u) {
         float3 c = in.color.rgb; GFrag f;
         f.albedo = float4(c, in.mat.z); f.normal = float4(N, in.mat.y > 0.004 ? in.mat.y : 0.5);
-        f.emissive = float4(c * in.emis.x + float3(1.0, 0.7, 0.36) * (in.emis.x > 0.0 ? c : float3(1.0)) * in.emis.y * 3.2, 1.0); return f;   // what glows by day has a colour of its own by night
+        // what glows by day has a colour of its own by night
+        f.emissive = float4(c * in.emis.x + float3(1.0, 0.7, 0.36) * (in.emis.x > 0.0 ? c : float3(1.0)) * in.emis.y * 3.2, 1.0); return f;
     }
     float3 p2 = cross(dp2, N), p1 = cross(N, dp1);
     float3 T = p2 * du1.x + p1 * du2.x, B = p2 * du1.y + p1 * du2.y;
@@ -161,8 +162,8 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
         float4 a2 = texA.sample(sRep, uv2, lay), n2 = texN.sample(sRep, uv2, lay); float2 t2 = n2.xy * 2.0 - 1.0; t2 = float2(0.8 * t2.x + 0.6 * t2.y, -0.6 * t2.x + 0.8 * t2.y);
         a = mix(a, a2, m); t = mix(t, t2, m); nr = mix(nr, n2, m);
     }
-    float rough = in.mat.y > 0.004 ? in.mat.y : nr.z, metal = in.mat.z, bump = 1.0; float3 tint = in.color.rgb, alb = a.rgb * tint * tone, edge = float3(0.0);
-    float glow = 0.0;
+    float rough = in.mat.y > 0.004 ? in.mat.y : nr.z, metal = in.mat.z; float3 tint = in.color.rgb, alb = a.rgb * tint * tone;
+    float glow = 0.0, grit = 0.25;
     if (layer == HILL) { alb = a.rgb * mix(mix(tint, float3(luma(tint)), 0.25) * tone, float3(1.0), saturate(a.a * 2.0)); glow = saturate(a.a * 2.0 - 1.0); }
     else if (layer == TILES) { alb = a.rgb * mix(tint, float3(1.0), a.a); }
     else if (layer == CORR || layer == SHUTTER || layer == IRON || layer == DOOR) {
@@ -172,10 +173,10 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
         float3 under = layer == DOOR || (layer == SHUTTER && metal < 0.01) ? float3(0.24, 0.165, 0.1) * (0.7 + 0.6 * mid.y) : texA.sample(sRep, uv * 1.3, RUSTY, gradient2d(du1 * 1.3, du2 * 1.3)).rgb;
         float halo = saturate((a.a - cut + 0.07) / (soft + 0.07)); alb = mix(alb * mix(float3(1.0), float3(0.8, 0.68, 0.56), halo * 0.6), under, bare); rough = mix(rough, 0.92, bare); metal *= 1.0 - bare;
     }
-    float grit = 0.25;
     if (flat_ && layer == SLAB) {
         // poured a bit at a time by different people: every pour has its own colour, and a joint to the next
-        float2 q = wp + (mid.xy - 0.5) * 0.1; float row = floor(q.y / 1.9); q.x += hash21(float2(row, 3.1)) * 2.3; float2 c = q / float2(2.7, 1.9), id = floor(c), f = c - id; float h = hash21(id * 0.731 + 1.7);
+        float2 q = wp + (mid.xy - 0.5) * 0.1; float row = floor(q.y / 1.9); q.x += hash21(float2(row, 3.1)) * 2.3;
+        float2 c = q / float2(2.7, 1.9), id = floor(c), f = c - id; float h = hash21(id * 0.731 + 1.7);
         float2 e = min(f, 1.0 - f) * float2(2.7, 1.9); float joint = (1.0 - smoothstep(0.004, 0.012 + px, min(e.x, e.y))) * saturate(0.016 / px);
         alb *= mix(float3(0.8, 0.78, 0.74), float3(1.1, 1.1, 1.09), h) * (1.0 - 0.45 * joint); rough = mix(rough, 0.62, 0.35 * fract(h * 17.0));
         float crack = a.a * smoothstep(0.35, 0.65, far.x); alb *= 1.0 - 0.4 * crack;
@@ -184,8 +185,11 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     if (flat_ && layer == GROUND) {
         alb *= mix(float3(0.92, 0.92, 0.93), float3(1.05, 1.03, 0.99), far.x * 0.7 + mid.x * 0.3); grit = 0.8;
         float2 c = wp / float2(5.3, 4.1), id = floor(c), f = (c - id - 0.5) * float2(5.3, 4.1); float h = hash21(id * 0.913 + 4.1);   // squares cut out for some pipe and filled in again
-        if (h > 0.72) { float2 hs = float2(0.7 + 1.5 * fract(h * 31.0), 0.45 + 1.1 * fract(h * 73.0)), o = f - (float2(fract(h * 11.0), fract(h * 17.0)) - 0.5) * (float2(5.0, 3.8) - 2.0 * hs); float d = max(abs(o.x) - hs.x, abs(o.y) - hs.y) + (mid.y - 0.5) * 0.06;
-            float in_ = 1.0 - smoothstep(-px, px, d), rim = (1.0 - smoothstep(0.0, 0.025 + px, abs(d))) * saturate(0.03 / px); alb *= mix(1.0, h > 0.88 ? 0.86 : 1.13, in_) * (1.0 - 0.3 * rim); rough = mix(rough, 0.86, in_); }
+        if (h > 0.72) {
+            float2 hs = float2(0.7 + 1.5 * fract(h * 31.0), 0.45 + 1.1 * fract(h * 73.0)), o = f - (float2(fract(h * 11.0), fract(h * 17.0)) - 0.5) * (float2(5.0, 3.8) - 2.0 * hs);
+            float d = max(abs(o.x) - hs.x, abs(o.y) - hs.y) + (mid.y - 0.5) * 0.06, in_ = 1.0 - smoothstep(-px, px, d), rim = (1.0 - smoothstep(0.0, 0.025 + px, abs(d))) * saturate(0.03 / px);
+            alb *= mix(1.0, h > 0.88 ? 0.86 : 1.13, in_) * (1.0 - 0.3 * rim); rough = mix(rough, 0.86, in_);
+        }
         float s = far.x * 0.6 + mid.z * 0.4, w = clamp(px * 0.5, 0.01, 0.2), open = saturate((s - 0.77) / w + 0.5);    // where the asphalt has gone, the old setts look out
         if (open > 0.0) {
             float4 g = texA.sample(sRep, wp * 0.5, SETT, gradient2d(dp1.xz * 0.5, dp2.xz * 0.5)), gn = texN.sample(sRep, wp * 0.5, SETT, gradient2d(dp1.xz * 0.5, dp2.xz * 0.5));
@@ -210,12 +214,18 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
         }
         // rain washes the soot off the roof in streaks; damp and mud climb from the ground
         float run = smoothstep(0.0, 0.7, w.r + top * 1.15 - 1.12) * (0.7 + 0.3 * w.g); alb *= mix(float3(1.0), layer == TILES ? float3(0.8) : float3(0.5, 0.48, 0.44), run * (0.55 + 0.4 * far.y));
-        float damp = smoothstep(0.35, 0.85, low * 1.15 + (mid.y - 0.5) * 0.5 + (chip.a - 0.5) * 0.25); alb = mix(alb * mix(float3(1.0), float3(0.74, 0.68, 0.6), smoothstep(0.0, 0.5, low + (mid.y - 0.6) * 0.4)), float3(0.15, 0.125, 0.09) * (0.8 + 0.5 * mid.w), damp * 0.5);
-        if (layer == BRICK || layer == CONC) { alb *= mix(float3(0.88, 0.89, 0.9), float3(1.1, 1.09, 1.08), far.x * 0.6 + mid.x * 0.4); alb *= 1.0 - 0.25 * a.a; float moss = smoothstep(0.72, 0.95, chip.a * 0.5 + far.y * 0.35 + low * 0.3); alb = mix(alb, float3(0.09, 0.1, 0.05), moss * 0.4); }
+        float damp = smoothstep(0.35, 0.85, low * 1.15 + (mid.y - 0.5) * 0.5 + (chip.a - 0.5) * 0.25); alb *= mix(float3(1.0), float3(0.74, 0.68, 0.6), smoothstep(0.0, 0.5, low + (mid.y - 0.6) * 0.4));
+        alb = mix(alb, float3(0.15, 0.125, 0.09) * (0.8 + 0.5 * mid.w), damp * 0.5);
+        if (layer == BRICK || layer == CONC) {
+            alb *= mix(float3(0.88, 0.89, 0.9), float3(1.1, 1.09, 1.08), far.x * 0.6 + mid.x * 0.4) * (1.0 - 0.25 * a.a);
+            float moss = smoothstep(0.72, 0.95, chip.a * 0.5 + far.y * 0.35 + low * 0.3); alb = mix(alb, float3(0.09, 0.1, 0.05), moss * 0.4);
+        }
         grit = layer == TILES ? 0.0 : layer == PLASTER ? 0.45 : 0.6;
     }
     float close = saturate(1.35 - dist / 9.0);          // sand and pores, where the texture itself runs out of pixels
-    if (close > 0.0 && grit > 0.0) { float4 g = texN.sample(sRep, wp * 3.7, GRAIN, gradient2d(float2(px * 3.7, 0.0), float2(0.0, px * 3.7))); t += (g.xy * 2.0 - 1.0) * grit * close; alb *= 1.0 + (g.w - 0.5) * grit * 0.7 * close; }
+    if (close > 0.0 && grit > 0.0) {
+        float4 g = texN.sample(sRep, wp * 3.7, GRAIN, gradient2d(float2(px * 3.7, 0.0), float2(0.0, px * 3.7))); t += (g.xy * 2.0 - 1.0) * grit * close; alb *= 1.0 + (g.w - 0.5) * grit * 0.7 * close;
+    }
     float3 n = normalize(T * inv * t.x + B * inv * t.y + N * sqrt(saturate(1.0 - dot(t, t))));
     GFrag o;
     o.albedo = float4(saturate(alb), metal);
@@ -237,7 +247,10 @@ fragment DFrag d_fs(DOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     float4 t = atlas.sample(sLin, in.uv) * in.color.a;
     // pictures wear with the wall they are on: chips and thin places lie still in the world
     float3 p = worldPos(in.pos.xy * G.res.zw, in.pos.z, G); float2 q = float2(p.x + p.z, p.y), dx = dfdx(q), dy = dfdy(q);
-    if (abs(in.nrm.y) < 0.5) { float4 n = texN.sample(sRep, q * 0.31, WEAR, gradient2d(dx * 0.31, dy * 0.31)), m = texN.sample(sRep, q * 1.3, WEAR, gradient2d(dx * 1.3, dy * 1.3)); float s = n.y * 0.34 + m.z * 0.36 + m.w * 0.3; t *= (1.0 - 0.85 * smoothstep(0.78, 0.8, s)) * (0.88 + 0.12 * m.y); t.rgb *= 0.86 + 0.14 * n.z; }
+    if (abs(in.nrm.y) < 0.5) {
+        float4 n = texN.sample(sRep, q * 0.31, WEAR, gradient2d(dx * 0.31, dy * 0.31)), m = texN.sample(sRep, q * 1.3, WEAR, gradient2d(dx * 1.3, dy * 1.3));
+        t *= (1.0 - 0.85 * smoothstep(0.78, 0.8, n.y * 0.34 + m.z * 0.36 + m.w * 0.3)) * (0.88 + 0.12 * m.y); t.rgb *= 0.86 + 0.14 * n.z;
+    }
     DFrag o; o.albedo = float4(t.rgb * in.color.rgb, t.a); o.normal = float4(normalize(in.nrm), t.a); return o;
 }
 
