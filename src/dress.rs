@@ -1469,10 +1469,15 @@ impl Dress<'_> {
                     for s in [-1.0, 1.0] { tri(self.k, m, p + d * s * 0.03, p + d * s * 0.075 - e * 0.03 + Vec3::Y * 0.012, p + d * s * 0.075 + e * 0.03 + Vec3::Y * 0.006); }
                 }
             }
-            if c.kind == Kind::Open && j < QUAY && rng.chance(0.07) {
-                let (p, y) = spot(&mut rng); if !self.free(p, 0.7, y + 0.1, y + 0.6) { continue; } let w = rng.r(0.9, 1.7);
-                let old = self.dk.push(Mat4::from_translation(v3(p.x, y, p.y)) * Mat4::from_rotation_y(rng.r(0.0, TAU)) * Mat4::from_rotation_x(-PI * 0.5));
-                decal(self.dk, self.at.stains[2], 0.0, 0.0, 0.014, w, w * rng.r(0.6, 0.9), 0x24282a, 0.7, 0.0, 0.03); self.dk.pop(old);
+            if c.kind == Kind::Open && j < QUAY && rng.chance(0.11) { // rain that has nowhere to go
+                let (p, y) = spot(&mut rng); let (w, a, b) = (rng.r(0.45, 0.8), rng.r(0.0, TAU), rng.r(0.0, TAU));
+                let level = |n: i32| { let t = n as f32 * PI * 0.2; self.below(v3(p.x + t.cos() * w * 1.1, y + 0.3, p.y + t.sin() * w * 1.1)).is_some_and(|g| (g - y).abs() < 0.01) };
+                if !self.free(p, w, y + 0.1, y + 0.6) || !(0..10).all(level) { continue; }
+                let m = Mat4::from_translation(v3(p.x, y, p.y)) * Mat4::from_rotation_y(rng.r(0.0, TAU)) * Mat4::from_rotation_x(-PI * 0.5);
+                let old = self.dk.push(m); decal(self.dk, self.at.stains[2], 0.0, 0.0, 0.012, w * 3.0, w * 2.3, 0x2a2724, 0.55, 0.0, 0.5); self.dk.pop(old);
+                let old = self.k.push(m);
+                let rim = |i: i32| { let t = i as f32 / 18.0 * TAU; let r = w * (0.76 + 0.2 * (t * 2.0 + a).sin() + 0.12 * (t * 3.0 + b).sin()); v3(t.cos() * r, t.sin() * r * 0.7, 0.018) };
+                for i in 0..18 { tri(self.k, mat(L_FLAT, 0x7d8890, 0.03, 0.5), v3(0.0, 0.0, 0.018), rim(i), rim(i + 1)); } self.k.pop(old);
             }
             else if flat(c) && j < QUAY && lids < 24 && rng.chance(0.045) {
                 let (p, y) = spot(&mut rng); if !self.free(p, 0.45, y + 0.1, y + 0.6) { continue; } lids += 1;
@@ -1504,7 +1509,7 @@ impl Dress<'_> {
         // a gutter down one side of some alleys, with a grate here and there
         for i in 1..N - 1 { let mut j = 0; while j <= QUAY {
             let ok = |j: usize| flat(self.t.cells[j * N + i]) && [i - 1, i + 1].iter().all(|&a| self.t.cells[j * N + a].kind == Kind::House); let mut e = j; while e < QUAY && ok(e) { e += 1; }
-            if e - j >= 2 && dice(j * N + i, 103).chance(0.75) { for b in j..e { self.gutter(i, b); } } j = e + 1;
+            if e - j >= 2 && dice(j * N + i, 103).chance(0.75) { for b in j..e { self.gutter(i, b, b == j, b + 1 == e); } } j = e + 1;
         } }
         // weeds, where nobody walks
         for f in 0..self.t.fronts.len() {
@@ -1516,16 +1521,15 @@ impl Dress<'_> {
             }
         }
     }
-    /// One cell of gutter along the west side of an alley.
-    fn gutter(&mut self, i: usize, j: usize) {
+    /// One cell of gutter along the west side of an alley: cement edges, two slopes and a wet line in the middle, closed off where it `starts` and `ends`.
+    fn gutter(&mut self, i: usize, j: usize, starts: bool, ends: bool) {
         let (q, y) = (self.t.quad(i, j), self.t.cells[j * N + i].y);
-        let p = |t: f32, x: f32, up: f32| { let a = q[0].lerp(q[3], t); let p = a + (q[1].lerp(q[2], t) - a).normalize() * x; v3(p.x, y + 0.012 + up, p.y) }; let x = 0.62;
-        for (a, b, m, y) in [(x - 0.17, x - 0.1, SLAB.shade(0.8), 0.0), (x - 0.1, x + 0.1, mat(L_FLAT, 0x14120f, 0.25, 0.0), -0.004), (x + 0.1, x + 0.17, SLAB.shade(0.8), 0.0)] {
-            self.k.quad(m, p(1.0, a, y), p(1.0, b, y), p(0.0, b, y), p(0.0, a, y));
-        }
-        if (i + j) % 2 == 0 {
-            for n in 0..9 { let t = 0.3 + n as f32 * 0.03; self.k.quad(BARS, p(t + 0.014, x - 0.12, 0.004), p(t + 0.014, x + 0.12, 0.004), p(t, x + 0.12, 0.004), p(t, x - 0.12, 0.004)); }
-        }
+        let p = |t: f32, x: f32, up: f32| { let a = q[0].lerp(q[3], t); let p = a + (q[1].lerp(q[2], t) - a).normalize() * (x + 0.62); v3(p.x, y + 0.012 + up, p.y) };
+        let mut strip = |m: Mat, a: f32, b: f32, s: f32, t: f32, y: f32| { self.k.quad(m, p(t, a, y), p(t, b, y), p(s, b, y), p(s, a, y)); }; let edge = SLAB.shade(1.12);
+        for (a, b, m, y) in [(-0.15, -0.1, edge, 0.0), (-0.1, -0.03, SLAB.shade(0.5), -0.004), (-0.03, 0.03, mat(L_FLAT, 0x1c1b1a, 0.05, 0.0), -0.004), (0.03, 0.1, SLAB.shade(0.3), -0.004),
+            (0.1, 0.15, edge, 0.0)] { strip(m, a, b, 0.0, 1.0, y); }
+        if starts { strip(edge, -0.15, 0.15, 0.0, 0.018, 0.001); } if ends { strip(edge, -0.15, 0.15, 0.982, 1.0, 0.001); }
+        if (i + j) % 2 == 0 { for n in 0..9 { let t = 0.3 + n as f32 * 0.03; strip(BARS, -0.12, 0.12, t, t + 0.014, 0.004); } }
     }
 }
 
