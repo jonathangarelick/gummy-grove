@@ -140,12 +140,30 @@ fn warp(p: Vec2) -> Vec2 {
     let k = sstep(15.0, 36.0, p.x.abs().max(p.y.abs())) * sstep(62.0, 44.0, p.y);
     p + v2((p.y * 0.112 + 0.7).sin() * 1.7 + (p.x * 0.07 + p.y * 0.05).sin(), (p.x * 0.106 - 0.4).sin() * 1.7 + (p.y * 0.08 - p.x * 0.06 + 2.0).sin()) * k
 }
+/// The hills round the town: where each one stands, how far its foot reaches, and how much it adds to the land there. The great bear stands on the first.
+pub const HILLS: [[f32; 4]; 8] = [
+    [4.0, -290.0, 215.0, 112.0], [-325.0, -75.0, 205.0, 52.0], [-160.0, -295.0, 170.0, 60.0], [215.0, -255.0, 165.0, 72.0],
+    [285.0, 45.0, 190.0, 96.0], [280.0, 215.0, 120.0, 60.0], [-296.0, 195.0, 105.0, 24.0], [-150.0, 305.0, 88.0, 20.0],
+];
+/// How far inland a point lies; out in the bay that is less than nothing.
+pub fn inland(x: f32, z: f32) -> f32 {
+    let from = |a: f32, b: f32| (x - a).hypot(z - b); let head = |a: f32, z0: f32, z1: f32, r: f32| r - from(a, z.clamp(z0, z1));
+    let ragged = ((x * 0.051 + 0.6).sin() * (z * 0.047).cos() * 5.0 + (x * 0.13 + z * 0.11).sin() * 2.0) * sstep(92.0, 112.0, z);
+    let coast = (96.0 + (x.abs() - 90.0).max(0.0) * 0.3 - z).max(head(-300.0, 100.0, 235.0, 62.0)).max(head(275.0, 100.0, 250.0, 64.0));
+    let bay = if z > 63.0 { x.abs() - 63.0 - (z - 72.0).max(0.0) } else { FAR };
+    coast.min(bay).min(from(-170.0, 215.0) - 95.0).min(from(165.0, 185.0) - 60.0).max(66.0 - from(-150.0, 305.0)).max(26.0 - from(66.0, 352.0)).max(17.0 - from(20.0, 425.0)) + ragged
+}
 /// How high the land lies, in town and all around it.
 pub fn land(x: f32, z: f32) -> f32 {
+    let s = inland(x, z); if s <= 0.0 { return (s * 0.22).max(SEABED); }
     let up = if z > 0.0 { 12.0 * (1.0 - z / 63.0).max(0.0) } else { 12.0 - z * 0.27 };
-    let side = (x.abs() - 80.0).max(0.0) * 0.16 * sstep(70.0, -10.0, z);
-    let top = 78.0; let h = up + side;
-    if h > 50.0 { 50.0 + (top - 50.0) * (1.0 - (-(h - 50.0) / (top - 50.0)).exp()) } else { h }
+    let town = up + (x.abs() - 80.0).max(0.0) * 0.16 * sstep(70.0, -10.0, z);
+    let out = (x.abs() - 90.0).max(0.0).hypot((z.abs() - 90.0).max(0.0)); if out == 0.0 { return town; }
+    // past the last houses: a shelf that climbs from the shore, and the hills standing on it
+    let (a, b) = (x + (z * 0.023 + 1.0).sin() * 14.0 + (z * 0.061).sin() * 5.0, z + (x * 0.019).sin() * 14.0 + (x * 0.067 + 2.0).sin() * 5.0);
+    let hills: f32 = HILLS.iter().map(|h| { let d = ((a - h[0]).powi(2) + (b - h[1]).powi(2)) / (h[2] * h[2]); if d < 1.0 { h[3] * (1.0 - d) * (1.0 - d) } else { 0.0 } }).sum();
+    let wild = (40.0 * sstep(95.0, -60.0, z) + hills) * sstep(6.0, 70.0, s) + (s * 0.09).min(1.8);
+    town + (wild - town) * sstep(0.0, 60.0, out)
 }
 
 impl Town {
