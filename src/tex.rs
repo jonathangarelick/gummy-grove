@@ -53,7 +53,9 @@ fn field(fx: usize, fy: usize, oct: u32, seed: u32) -> Vec<f32> {
     let n = TEX; let mut out = vec![0f32; n * n]; let norm: f32 = (0..oct).map(|o| 0.5f32.powi(o as i32)).sum();
     for o in 0..oct {
         let (fx, fy, s, amp) = (fx << o, fy << o, seed + o * 17, 0.5f32.powi(o as i32) / norm);
-        let at = |f: usize| -> Vec<(usize, usize, f32)> { (0..n).map(|x| { let p = (x as f32 + 0.5) / n as f32 * f as f32; let i = p as usize; let t = p - i as f32; (i % f, (i + 1) % f, t * t * (3.0 - 2.0 * t)) }).collect() };
+        let at = |f: usize| -> Vec<(usize, usize, f32)> {
+            (0..n).map(|x| { let p = (x as f32 + 0.5) / n as f32 * f as f32; let i = p as usize; let t = p - i as f32; (i % f, (i + 1) % f, t * t * (3.0 - 2.0 * t)) }).collect()
+        };
         let (xs, ys) = (at(fx), at(fy)); let mut row = vec![0f32; fx];
         for y in 0..n {
             let (a, b, t) = ys[y]; for (i, r) in row.iter_mut().enumerate() { *r = mix(hash(i as i32, a as i32, s), hash(i as i32, b as i32, s), t); }
@@ -66,7 +68,9 @@ fn field(fx: usize, fy: usize, oct: u32, seed: u32) -> Vec<f32> {
 fn grain(soft: u32, seed: u32) -> Vec<f32> {
     let n = TEX; let mut f: Vec<f32> = (0..n * n).map(|i| hash(i as i32, 1, seed) - 0.5).collect(); let mut g = f.clone();
     for _ in 0..soft {
-        for (o, r) in g.chunks_exact_mut(n).zip(f.chunks_exact(n)) { for x in 1..n - 1 { o[x] = r[x] * 0.5 + (r[x - 1] + r[x + 1]) * 0.25; } o[0] = r[0] * 0.5 + (r[n - 1] + r[1]) * 0.25; o[n - 1] = r[n - 1] * 0.5 + (r[n - 2] + r[0]) * 0.25; }
+        for (o, r) in g.chunks_exact_mut(n).zip(f.chunks_exact(n)) {
+            for x in 1..n - 1 { o[x] = r[x] * 0.5 + (r[x - 1] + r[x + 1]) * 0.25; } o[0] = r[0] * 0.5 + (r[n - 1] + r[1]) * 0.25; o[n - 1] = r[n - 1] * 0.5 + (r[n - 2] + r[0]) * 0.25;
+        }
         for y in 0..n { let (a, b) = (&g[(y + n - 1) % n * n..][..n], &g[(y + 1) % n * n..][..n]); for (x, o) in f[y * n..(y + 1) * n].iter_mut().enumerate() { *o = g[y * n + x] * 0.5 + (a[x] + b[x]) * 0.25; } }
     }
     let k = 0.15 / (f.iter().map(|v| v * v).sum::<f32>() / f.len() as f32).sqrt(); for v in &mut f { *v = (0.5 + *v * k).clamp(0.0, 1.0); } f
@@ -292,10 +296,13 @@ fn layer(l: u8) -> Vec<Px> {
         L_DOOR => {
             // six panels in a frame, painted more often than cleaned
             let (n, hair, chip) = (field(8, 8, 4, 121), field(60, 5, 3, 122), field(14, 20, 4, 123));
-            let panel = |u: f32, v: f32| { let (lo, hi) = if v < 0.36 { (0.09, 0.36) } else if v < 0.72 { (0.41, 0.7) } else { (0.75, 0.93) }; ((0.31 - ((u * 2.0).fract() - 0.5).abs()) * 0.45).min((v - lo).min(hi - v) * 2.1) };
+            let panel = |u: f32, v: f32| {
+                let (lo, hi) = if v < 0.36 { (0.09, 0.36) } else if v < 0.72 { (0.41, 0.7) } else { (0.75, 0.93) }; ((0.31 - ((u * 2.0).fract() - 0.5).abs()) * 0.45).min((v - lo).min(hi - v) * 2.1)
+            };
             let gone = even(each(|i, u, v| chip[i] + sstep(0.12, 0.0, v) * 0.1 + sstep(0.03, 0.0, u.min(1.0 - u)) * 0.05 - sstep(0.05, 0.075, panel(u, v)) * 0.03));
             each(|i, u, v| {
-                let e = panel(u, v); let (rim, inn) = (sstep(0.0, 0.012, e) * sstep(0.036, 0.02, e), sstep(0.05, 0.075, e)); let foot = sstep(0.12, 0.0, v); let hand = sstep(0.16, 0.0, (u - 0.86).hypot((v - 0.49) * 2.2));
+                let e = panel(u, v); let (rim, inn) = (sstep(0.0, 0.012, e) * sstep(0.036, 0.02, e), sstep(0.05, 0.075, e)); let foot = sstep(0.12, 0.0, v);
+                let hand = sstep(0.16, 0.0, (u - 0.86).hypot((v - 0.49) * 2.2));
                 let c = 0.88 + (n[i] - 0.5) * 0.16 + (hair[i] - 0.5) * 0.1 - rim * 0.12 - foot * 0.16 - hand * 0.12;
                 Px { rgb: grey(c), h: 0.6 - rim * 0.55 + inn * 0.12 + hair[i] * 0.12, rough: 0.52 + n[i] * 0.2, a: gone[i] }
             })
@@ -375,7 +382,9 @@ fn hill() -> Vec<Px> {
         let (x, y) = (u * 4.0, v * 4.0); let (bay, st) = (x.floor(), y.floor()); let id = |k: u32| hash(bay as i32, st as i32, 105 + k); let (fx, fy) = ((x - bay) * 3.0, (y - st) * 3.0); // metres
         // which hole is this in, and how far from its edge
         let kind = id(0); let two = kind > 0.3 && kind < 0.46; let lx = if two { (fx - 1.5).abs() - 0.62 } else { fx - 1.5 - (id(1) - 0.5) * 0.7 };
-        let (hw, y0, hh) = if kind < 0.2 { (0.0, 0.0, 0.0) } else if two { (0.32, 1.1, 1.0) } else if kind < 0.7 { (0.42 + id(2) * 0.2, 1.0, 1.15) } else if kind < 0.86 { (0.75 + id(2) * 0.25, 0.95, 1.05) } else { (0.42, 0.05, 2.1) };
+        let (hw, y0, hh) = if kind < 0.2 { (0.0, 0.0, 0.0) } else if two { (0.32, 1.1, 1.0) } else if kind < 0.7 { (0.42 + id(2) * 0.2, 1.0, 1.15) } else if kind < 0.86 { (0.75 + id(2) * 0.25, 0.95, 1.05) } else {
+            (0.42, 0.05, 2.1)
+        };
         let e = (hw - lx.abs()).min(fy - y0).min(y0 + hh - fy); let sill = fy < y0 && fy > y0 - 0.16 && lx.abs() < hw + 0.12 && y0 > 0.5;
         let wall = 0.9 + (n[i] - 0.5) * 0.2 + (fine[i] - 0.5) * 0.12 + (run[i] - 0.5) * 0.12 * sstep(0.6, 2.8, fy) - sstep(0.7, 0.0, fy) * 0.1; let bare = sstep(0.8, 0.86, patch[i]);
         let course = (fy * 5.0).floor(); let joint = on((fy * 5.0).fract() < 0.16 || (fx * 3.4 + course * 0.5).fract() < 0.09); // bricks look out where the plaster is gone
@@ -386,7 +395,9 @@ fn hill() -> Vec<Px> {
         if hw <= 0.0 || e <= 0.0 { return Px { rgb: mul3(mix3(grey(wall), clay, bare), 1.0 - on(hw > 0.0 && e > -0.09) * 0.1), h: 0.6, rough: 0.92, a: bare * 0.5 }; }
         let (what, door) = (id(3), kind >= 0.86);
         if what < 0.16 { return own(mul3(clay, 0.95), 0.45, 0.9); } // bricked up
-        if what < 0.36 || door { let s = (if door { fx } else { fy } * 9.0).fract(); return own(mul3([[0.45, 0.31, 0.22], [0.33, 0.45, 0.4], [0.36, 0.42, 0.5]][(id(4) * 2.99) as usize], 0.8 + s * 0.35), 0.35, 0.7); }
+        if what < 0.36 || door {
+            let s = (if door { fx } else { fy } * 9.0).fract(); return own(mul3([[0.45, 0.31, 0.22], [0.33, 0.45, 0.4], [0.36, 0.42, 0.5]][(id(4) * 2.99) as usize], 0.8 + s * 0.35), 0.35, 0.7);
+        }
         if e < 0.07 || (lx.abs() < 0.035 && hw > 0.35) { return own(grey(0.72), 0.3, 0.6); }
         // a curtain, or just the dark; a good half of them light up at night
         Px { rgb: if what > 0.72 { [0.5, 0.45, 0.38] } else { [0.1, 0.115, 0.13] }, h: 0.1, rough: 0.16, a: if id(5) < 0.55 { 1.0 } else { 0.5 } }
@@ -396,7 +407,8 @@ fn hill() -> Vec<Px> {
 fn leaves() -> Vec<Px> {
     let fine = grain(1, 181); let mut out = each(|i, _, _| Px { rgb: grey(0.2 + fine[i] * 0.08), h: 0.0, rough: 0.9, a: 0.0 }); let count = 640;
     for n in 0..count {
-        let r = |k: i32| hash(n, k, 182); let (cx, cy, a, l) = (r(0) * 512.0, r(1) * 512.0, r(2) * TAU, 24.0 + r(3) * 18.0); let (w, front, tone) = (l * (0.36 + r(4) * 0.14), n as f32 / count as f32, r(5)); let (s, c) = a.sin_cos();
+        let r = |k: i32| hash(n, k, 182); let (cx, cy, a, l) = (r(0) * 512.0, r(1) * 512.0, r(2) * TAU, 24.0 + r(3) * 18.0);
+        let (w, front, tone) = (l * (0.36 + r(4) * 0.14), n as f32 / count as f32, r(5)); let (s, c) = a.sin_cos();
         for y in (cy - l) as i32..=(cy + l) as i32 { for x in (cx - l) as i32..=(cx + l) as i32 {
             let (dx, dy) = (x as f32 - cx, y as f32 - cy); let (t, q) = ((dx * c + dy * s) / l, (dy * c - dx * s) / w); if t.abs() >= 1.0 { continue; }
             let half = (1.0 - t * t).powf(0.8) * (1.0 - t * 0.25); let cov = ((half - q.abs()) * w * 0.7 + 0.5).clamp(0.0, 1.0); if cov <= 0.0 { continue; }
@@ -491,9 +503,14 @@ fn peek(tile: &[f32], x: f32, y: f32, seed: u32) -> f32 {
 /// A line of text, rasterised once: how much ink there is on every pixel, and where that lies from the start of the baseline.
 struct Word { w: i32, x: i32, y: i32, ink: Vec<u8>, long: f32 }
 fn word(font: &fontdue::Font, s: &str, size: f32) -> Word {
-    let mut pen = 0.0f32; let glyphs: Vec<_> = s.chars().map(|ch| { let (m, px) = font.rasterize(ch, size); let at = pen.round() as i32 + m.xmin; pen += m.advance_width; (at, -m.ymin - m.height as i32, m.width as i32, m.height as i32, px) }).collect();
-    let over = |f: &dyn Fn(&(i32, i32, i32, i32, Vec<u8>)) -> i32| glyphs.iter().map(f).max().unwrap_or(0); let (x, y) = (-over(&|g| -g.0), -over(&|g| -g.1)); let (w, h) = (over(&|g| g.0 + g.2) - x, over(&|g| g.1 + g.3) - y);
-    let mut ink = vec![0u8; (w * h) as usize]; for (gx, gy, gw, _, px) in &glyphs { for (i, c) in px.iter().enumerate() { let o = &mut ink[((gy - y + i as i32 / gw) * w + gx - x + i as i32 % gw) as usize]; *o = (*o).max(*c); } }
+    let mut pen = 0.0f32;
+    let glyphs: Vec<_> = s.chars().map(|ch| {
+        let (m, px) = font.rasterize(ch, size); let at = pen.round() as i32 + m.xmin; pen += m.advance_width; (at, -m.ymin - m.height as i32, m.width as i32, m.height as i32, px)
+    }).collect();
+    let over = |f: &dyn Fn(&(i32, i32, i32, i32, Vec<u8>)) -> i32| glyphs.iter().map(f).max().unwrap_or(0); let (x, y) = (-over(&|g| -g.0), -over(&|g| -g.1));
+    let (w, h) = (over(&|g| g.0 + g.2) - x, over(&|g| g.1 + g.3) - y);
+    let mut ink = vec![0u8; (w * h) as usize];
+    for (gx, gy, gw, _, px) in &glyphs { for (i, c) in px.iter().enumerate() { let o = &mut ink[((gy - y + i as i32 / gw) * w + gx - x + i as i32 % gw) as usize]; *o = (*o).max(*c); } }
     Word { w, x, y, ink, long: pen }
 }
 
@@ -511,7 +528,9 @@ impl Canvas {
         self.px[i + 3] = (oa * 255.0 + 0.5) as u8;
     }
     /// Every pixel in turn: `f` gets where it is and what is there.
-    pub fn each(&mut self, f: impl Fn(f32, f32, Rgba) -> Rgba) { let w = self.w; for (i, p) in self.px.chunks_exact_mut(4).enumerate() { p.copy_from_slice(&f((i % w) as f32 + 0.5, (i / w) as f32 + 0.5, [p[0], p[1], p[2], p[3]])); } }
+    pub fn each(&mut self, f: impl Fn(f32, f32, Rgba) -> Rgba) {
+        let w = self.w; for (i, p) in self.px.chunks_exact_mut(4).enumerate() { p.copy_from_slice(&f((i % w) as f32 + 0.5, (i / w) as f32 + 0.5, [p[0], p[1], p[2], p[3]])); }
+    }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Rgba) {
         for yy in y.floor() as i32..(y + h).ceil() as i32 { for xx in x.floor() as i32..(x + w).ceil() as i32 { self.blend(xx, yy, c, 1.0); } }
     }
@@ -523,7 +542,9 @@ impl Canvas {
     /// A stroke with round ends.
     pub fn line(&mut self, a: (f32, f32), b: (f32, f32), w: f32, c: Rgba) {
         let (dx, dy, r) = (b.0 - a.0, b.1 - a.1, w * 0.5); let l = (dx * dx + dy * dy).max(1e-6);
-        self.shape((a.0.min(b.0) - r, a.0.max(b.0) + r), (a.1.min(b.1) - r, a.1.max(b.1) + r), c, |x, y| { let t = (((x - a.0) * dx + (y - a.1) * dy) / l).clamp(0.0, 1.0); (x - a.0 - dx * t).hypot(y - a.1 - dy * t) - r });
+        self.shape((a.0.min(b.0) - r, a.0.max(b.0) + r), (a.1.min(b.1) - r, a.1.max(b.1) + r), c, |x, y| {
+            let t = (((x - a.0) * dx + (y - a.1) * dy) / l).clamp(0.0, 1.0); (x - a.0 - dx * t).hypot(y - a.1 - dy * t) - r
+        });
     }
     pub fn path(&mut self, p: &[(f32, f32)], w: f32, c: Rgba) { for q in p.windows(2) { self.line(q[0], q[1], w, c); } }
     pub fn poly(&mut self, p: &[(f32, f32)], c: Rgba) {
@@ -539,7 +560,10 @@ impl Canvas {
     }
     pub fn text_w(font: &fontdue::Font, s: &str, size: f32) -> f32 { s.chars().map(|ch| font.metrics(ch, size).advance_width).sum() }
     /// Prints a line of text with its baseline starting at `x`, `y`.
-    fn print(&mut self, t: &Word, x: f32, y: f32, c: Rgba) { let (x, y) = (x.round() as i32 + t.x, y.round() as i32 + t.y); for (i, ink) in t.ink.iter().enumerate() { if *ink > 0 { self.blend(x + i as i32 % t.w, y + i as i32 / t.w, c, *ink as f32 / 255.0); } } }
+    fn print(&mut self, t: &Word, x: f32, y: f32, c: Rgba) {
+        let (x, y) = (x.round() as i32 + t.x, y.round() as i32 + t.y);
+        for (i, ink) in t.ink.iter().enumerate() { if *ink > 0 { self.blend(x + i as i32 % t.w, y + i as i32 / t.w, c, *ink as f32 / 255.0); } }
+    }
     /// Text in the middle of `cx`, no wider than `w`.
     fn fit(&mut self, font: &fontdue::Font, s: &str, cx: f32, y: f32, size: f32, w: f32, c: Rgba) { self.bold(font, s, cx, y, size, w, c, c, 0.0); }
     /// The same with a thick outline that falls to one side like a shadow.
@@ -550,7 +574,9 @@ impl Canvas {
     /// Spray-can lettering: overspray, dark outline, colour fill, light on the shoulders, a few drips.
     fn tag(&mut self, font: &fontdue::Font, s: &str, cx: f32, y: f32, size: f32, c: Rgba, seed: u32) {
         let t = word(font, s, size); let w = t.long; let (x, r, dark) = (cx - w * 0.5, size * 0.09, [22, 17, 15, 255]); let h = |n: i32, k: i32| hash(n, k, seed);
-        for n in 0..(w * 0.36) as i32 { let d = 0.6 + h(n, 5) * 1.3; self.ellipse(x + h(n, 2) * w, y - size * 0.36 + (h(n, 3) + h(n, 4) - 1.0) * size * 0.85, d, d, thin(if n % 2 == 0 { c } else { dark }, 0.25 + 0.4 * h(n, 6))); }
+        for n in 0..(w * 0.36) as i32 {
+            let d = 0.6 + h(n, 5) * 1.3; self.ellipse(x + h(n, 2) * w, y - size * 0.36 + (h(n, 3) + h(n, 4) - 1.0) * size * 0.85, d, d, thin(if n % 2 == 0 { c } else { dark }, 0.25 + 0.4 * h(n, 6)));
+        }
         for k in 0..16 { let a = k as f32 / 16.0 * TAU; self.print(&t, x + a.cos() * r, y + a.sin() * r, dark); }
         for k in 0..6 { let (dx, l) = (h(k, 0) * w, size * (0.15 + h(k, 1) * 0.6)); self.line((x + dx, y), (x + dx, y + l), 3.4, dark); self.line((x + dx, y - 3.0), (x + dx, y + l - 2.0), 2.0, c); }
         self.print(&t, x, y, tone(c, 0.8)); self.print(&t, x - size * 0.012, y - size * 0.035, c);
@@ -559,10 +585,16 @@ impl Canvas {
     fn tag_in(&mut self, font: &fontdue::Font, s: &str, cx: f32, y: f32, w: f32, c: Rgba, seed: u32) { let size = 100.0 * w / Self::text_w(font, s, 100.0); self.tag(font, s, cx, y, size, c, seed); }
     /// Puts another picture on top, turned by `a` about its middle, `k` times its size.
     fn stamp(&mut self, src: &Canvas, cx: f32, cy: f32, a: f32, k: f32) {
-        let (s, c) = a.sin_cos(); let r = (src.w as f32).hypot(src.h as f32) * 0.5 * k; let at = |x: i32, y: i32| if x < 0 || y < 0 || x >= src.w as i32 || y >= src.h as i32 { [0.0f32; 4] } else { let i = (y as usize * src.w + x as usize) * 4; [0, 1, 2, 3].map(|c| src.px[i + c] as f32) };
+        let (s, c) = a.sin_cos(); let r = (src.w as f32).hypot(src.h as f32) * 0.5 * k;
+        let at = |x: i32, y: i32| if x < 0 || y < 0 || x >= src.w as i32 || y >= src.h as i32 { [0.0f32; 4] } else { let i = (y as usize * src.w + x as usize) * 4; [0, 1, 2, 3].map(|c| src.px[i + c] as f32) };
         for y in (cy - r) as i32..=(cy + r) as i32 { for x in (cx - r) as i32..=(cx + r) as i32 {
-            let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy); let (u, v) = ((dx * c + dy * s) / k + src.w as f32 * 0.5 - 0.5, (dy * c - dx * s) / k + src.h as f32 * 0.5 - 0.5); let (i, j) = (u.floor(), v.floor());
-            let mut sum = [0f32; 4]; for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let p = at(i as i32 + a, j as i32 + b); let q = (if a > 0 { u - i } else { 1.0 - u + i }) * (if b > 0 { v - j } else { 1.0 - v + j }) * p[3]; for n in 0..3 { sum[n] += p[n] * q; } sum[3] += q; }
+            let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy); let (u, v) = ((dx * c + dy * s) / k + src.w as f32 * 0.5 - 0.5, (dy * c - dx * s) / k + src.h as f32 * 0.5 - 0.5);
+            let (i, j) = (u.floor(), v.floor());
+            let mut sum = [0f32; 4];
+            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let p = at(i as i32 + a, j as i32 + b); let q = (if a > 0 { u - i } else { 1.0 - u + i }) * (if b > 0 { v - j } else { 1.0 - v + j }) * p[3]; for n in 0..3 { sum[n] += p[n] * q; }
+                sum[3] += q;
+            }
             if sum[3] > 0.5 { self.blend(x, y, [(sum[0] / sum[3]) as u8, (sum[1] / sum[3]) as u8, (sum[2] / sum[3]) as u8, 255], sum[3] / 255.0); }
         } }
     }
@@ -603,19 +635,22 @@ fn stencil_bear(c: &mut Canvas, cx: f32, cy: f32, s: f32, fill: Rgba, crown: boo
     for k in 0..3 { let x = cx + (hash(k, 3, s as u32) - 0.5) * s; c.line((x, cy + 0.95 * s), (x, cy + (1.12 + hash(k, 4, s as u32) * 0.4) * s), 0.05 * s, fill); }
 }
 fn crown_on(c: &mut Canvas, cx: f32, y: f32, r: f32) {
-    let p = [(-1.0, 0.0), (-1.12, -1.0), (-0.52, -0.5), (0.0, -1.2), (0.52, -0.5), (1.12, -1.0), (1.0, 0.0)].map(|(a, b)| (cx + a * r, y + b * r)); c.path(&p, r * 0.24, INK); c.line(p[0], p[6], r * 0.3, INK); c.poly(&p, rgba(0xf6c63c));
+    let p = [(-1.0, 0.0), (-1.12, -1.0), (-0.52, -0.5), (0.0, -1.2), (0.52, -0.5), (1.12, -1.0), (1.0, 0.0)].map(|(a, b)| (cx + a * r, y + b * r)); c.path(&p, r * 0.24, INK);
+    c.line(p[0], p[6], r * 0.3, INK); c.poly(&p, rgba(0xf6c63c));
     for (n, q) in [p[1], p[3], p[5]].iter().enumerate() { c.ellipse(q.0, q.1, r * 0.14, r * 0.14, rgba([0xe8483f, 0x3f8fd0, 0xe8483f][n])); }
 }
 /// A happy gummy bear, painted with a brush: both arms up if `up`, and with light in the jelly.
 fn gummy(c: &mut Canvas, cx: f32, cy: f32, s: f32, col: Rgba, up: bool, crown: bool) {
     let arm = if up { -0.42 } else { 0.05 };
-    let parts: [[f32; 4]; 8] = [[-0.33, 0.78, 0.23, 0.27], [0.33, 0.78, 0.23, 0.27], [-0.6, arm, 0.17, 0.3], [0.6, arm, 0.17, 0.3], [0.0, 0.3, 0.54, 0.6], [-0.31, -0.84, 0.17, 0.17], [0.31, -0.84, 0.17, 0.17], [0.0, -0.5, 0.44, 0.41]];
+    let parts: [[f32; 4]; 8] = [[-0.33, 0.78, 0.23, 0.27], [0.33, 0.78, 0.23, 0.27], [-0.6, arm, 0.17, 0.3], [0.6, arm, 0.17, 0.3],
+        [0.0, 0.3, 0.54, 0.6], [-0.31, -0.84, 0.17, 0.17], [0.31, -0.84, 0.17, 0.17], [0.0, -0.5, 0.44, 0.41]];
     let o = 0.045 * s + 1.0; for p in parts { c.ellipse(cx + p[0] * s, cy + p[1] * s, p[2] * s + o, p[3] * s + o, INK); }
     for p in parts { c.ellipse(cx + p[0] * s, cy + p[1] * s, p[2] * s, p[3] * s, tone(col, 0.78)); }
     for p in parts { c.ellipse(cx + (p[0] - 0.03) * s, cy + (p[1] - 0.04) * s, p[2] * s * 0.86, p[3] * s * 0.86, col); }
     c.ellipse(cx, cy - 0.38 * s, 0.2 * s, 0.15 * s, thin([255, 255, 255, 255], 0.45)); c.ellipse(cx, cy + 0.36 * s, 0.32 * s, 0.36 * s, thin([255, 255, 255, 255], 0.16));
     for x in [-0.17, 0.17] { c.ellipse(cx + x * s, cy - 0.58 * s, 0.075 * s, 0.09 * s, INK); c.ellipse(cx + (x - 0.02) * s, cy - 0.61 * s, 0.025 * s, 0.03 * s, [255, 255, 255, 255]); }
-    c.ellipse(cx, cy - 0.44 * s, 0.07 * s, 0.05 * s, INK); let smile: Vec<_> = (0..7).map(|n| { let a = 0.5 + n as f32 * 0.36; (cx + a.cos() * 0.12 * s, cy - 0.38 * s + a.sin() * 0.09 * s) }).collect(); c.path(&smile, 0.035 * s, INK);
+    c.ellipse(cx, cy - 0.44 * s, 0.07 * s, 0.05 * s, INK);
+    let smile: Vec<_> = (0..7).map(|n| { let a = 0.5 + n as f32 * 0.36; (cx + a.cos() * 0.12 * s, cy - 0.38 * s + a.sin() * 0.09 * s) }).collect(); c.path(&smile, 0.035 * s, INK);
     c.line((cx - 0.27 * s, cy + 0.02 * s), (cx - 0.33 * s, cy + 0.26 * s), 0.09 * s, thin([255, 255, 255, 255], 0.55)); if crown { crown_on(c, cx, cy - 0.88 * s, s * 0.33); }
 }
 /// A sweet in its wrapper, lying at an angle.
@@ -624,41 +659,103 @@ fn sweet(c: &mut Canvas, cx: f32, cy: f32, r: f32, a: f32, col: Rgba) {
     for s in [-1.0, 1.0] { let q = [p(s * 0.8, 0.0), p(s * 2.0, -0.75), p(s * 1.75, 0.0), p(s * 2.0, 0.75)]; c.poly(&q, tone(col, 0.85)); c.path(&[q[0], q[1], q[2], q[3], q[0]], r * 0.13, INK); }
     c.ellipse(cx, cy, r * 1.08, r * 1.08, INK); c.ellipse(cx, cy, r * 0.96, r * 0.96, col); for x in [-0.4, 0.25] { c.line(p(x, -0.7), p(x + 0.15, 0.7), r * 0.2, thin([255, 255, 255, 255], 0.6)); }
 }
-fn note(c: &mut Canvas, x: f32, y: f32, s: f32, col: Rgba) { c.ellipse(x, y, s * 0.3, s * 0.22, col); c.line((x + s * 0.26, y - s * 0.03), (x + s * 0.26, y - s), s * 0.09, col); c.line((x + s * 0.26, y - s), (x + s * 0.62, y - s * 0.7), s * 0.14, col); }
+fn note(c: &mut Canvas, x: f32, y: f32, s: f32, col: Rgba) {
+    c.ellipse(x, y, s * 0.3, s * 0.22, col); c.line((x + s * 0.26, y - s * 0.03), (x + s * 0.26, y - s), s * 0.09, col); c.line((x + s * 0.26, y - s), (x + s * 0.62, y - s * 0.7), s * 0.14, col);
+}
 /// Paint laid on by hand: streaks of the brush, a little thin here and there.
 fn brushed(c: &mut Canvas, col: Rgba, seed: u32) { c.each(|x, y, _| { let k = 0.9 + 0.14 * lumps(x * 0.02, y * 0.35, seed) + 0.06 * lumps(x * 0.3, y * 0.4, seed + 9); tone(col, k) }); }
 
 /// A shop sign on a board: lettering by hand, a picture of what they do, and a few summers of weather.
 fn sign(f: &Fonts, n: usize, t: &str) -> Canvas {
     let (w, h) = (672.0f32, 126.0f32); let mut c = Canvas::new(w as usize, h as usize); let white = rgba(0xf7f0dd);
-    let (bg, fg, back) = [(0x2f6fa8, 0xffd45a, 0x14304d), (0xf0c14b, 0xb23a2e, 0xfff3cf), (0xc9485b, 0xfff1d6, 0x6b1a2a), (0x5a3a86, 0xf7f0dd, 0x2a1645), (0xf2e7cd, 0x2d5c8a, 0xd9543a), (0x2c3440, 0x6fe0c0, 0x101418), (0xf5dfa8, 0x8a4a22, 0xffffff),
-        (0x3d8a5a, 0xffe07a, 0x173a26), (0x8fd0d8, 0xd6447a, 0xffffff), (0xe07a35, 0xfff3cf, 0x6b2a10), (0xe9b7c6, 0x7a2d5c, 0xffffff), (0x3f9cc4, 0xffffff, 0x14486b), (0xf3d25c, 0x2f7a3e, 0xffffff), (0xd9d5c8, 0xb23a2e, 0x2a2a2a)][n % 14];
+    let (bg, fg, back) = [
+        (0x2f6fa8, 0xffd45a, 0x14304d), (0xf0c14b, 0xb23a2e, 0xfff3cf), (0xc9485b, 0xfff1d6, 0x6b1a2a), (0x5a3a86, 0xf7f0dd, 0x2a1645), (0xf2e7cd, 0x2d5c8a, 0xffffff),
+        (0x2c3440, 0x6fe0c0, 0x101418), (0xf5dfa8, 0x8a4a22, 0xffffff), (0x3d8a5a, 0xffe07a, 0x173a26), (0x8fd0d8, 0xd6447a, 0xffffff), (0xe07a35, 0xfff3cf, 0x6b2a10),
+        (0xe9b7c6, 0x7a2d5c, 0xffffff), (0x3f9cc4, 0xffffff, 0x14486b), (0xf3d25c, 0x2f7a3e, 0xffffff), (0xd9d5c8, 0xb23a2e, 0xffffff),
+    ][n % 14];
     let (bg, fg, back) = (rgba(bg), rgba(fg), rgba(back)); brushed(&mut c, bg, n as u32 * 5 + 400);
     let r = |k: f32| (0..=24).map(|i| { let t = i as f32 / 24.0; (k + (w - 2.0 * k) * t, i) }).collect::<Vec<_>>();
-    for y in [9.0, h - 9.0] { let p: Vec<_> = r(9.0).iter().map(|&(x, i)| (x, y + (hash(i, y as i32, n as u32) - 0.5) * 2.0)).collect(); c.path(&p, 4.0, fg); } for x in [9.0, w - 9.0] { c.line((x, 9.0), (x, h - 9.0), 4.0, fg); }
+    for y in [9.0, h - 9.0] { let p: Vec<_> = r(9.0).iter().map(|&(x, i)| (x, y + (hash(i, y as i32, n as u32) - 0.5) * 2.0)).collect(); c.path(&p, 4.0, fg); }
+    for x in [9.0, w - 9.0] { c.line((x, 9.0), (x, h - 9.0), 4.0, fg); }
     // the picture stands left or right of the name
     let left = n % 2 == 0; let (x, y) = (if left { 70.0 } else { w - 70.0 }, 63.0); let col = |h: u32| rgba(h);
     match n {
-        0 => { c.poly(&[(x - 22.0, y - 26.0), (x + 18.0, y - 26.0), (x + 14.0, y + 38.0), (x - 18.0, y + 38.0)], col(0xf0b63a)); c.path(&[(x + 17.0, y - 12.0), (x + 34.0, y - 8.0), (x + 32.0, y + 16.0), (x + 15.0, y + 20.0)], 6.0, white); for k in 0..4 { c.ellipse(x - 18.0 + k as f32 * 11.0, y - 28.0 - (k % 2) as f32 * 5.0, 10.0, 9.0, white); } }
-        1 => { c.poly(&[(x - 34.0, y - 18.0), (x + 34.0, y - 18.0), (x + 24.0, y + 22.0), (x - 26.0, y + 22.0)], col(0x2d5c8a)); c.path(&[(x - 48.0, y - 32.0), (x - 36.0, y - 30.0), (x - 24.0, y + 24.0), (x + 26.0, y + 24.0)], 5.0, INK); for s in [-16.0, 16.0] { c.ellipse(x + s, y + 36.0, 7.0, 7.0, INK); } for k in 0..3 { c.ellipse(x - 18.0 + k as f32 * 18.0, y - 24.0, 11.0, 11.0, col(SPRAY[k])); } }
-        2 => { for (k, (r, q)) in [(38.0, 0x8a4a22), (30.0, 0xf7d9e0), (22.0, 0xd9543a)].iter().enumerate() { let y = y + 34.0 - k as f32 * 22.0; c.rect(x - r, y - 20.0, r * 2.0, 20.0, col(*q)); c.line((x - r, y - 20.0), (x + r, y - 20.0), 6.0, white); } crown_on(&mut c, x, y - 32.0, 13.0); }
-        3 => { c.shape((x - 40.0, x + 40.0), (y - 4.0, y + 40.0), white, |a, b| ((a - x) / 40.0).hypot((b - y + 4.0) / 42.0) * 40.0 - 40.0 + if b < y - 4.0 { 90.0 } else { 0.0 }); c.ellipse(x, y - 5.0, 39.0, 13.0, col(0x3a1440)); for k in 0..4 { c.ellipse(x - 21.0 + k as f32 * 14.0, y - 12.0 - (k % 2) as f32 * 5.0, 8.0, 8.0, col([0xf0b63a, 0xd9463c, 0x4aa86a, 0xf0b63a][k])); } }
-        4 => { for s in [-1.0, 1.0] { c.line((x + s * 20.0, y - 40.0), (x - s * 13.0, y + 16.0), 7.0, col(0x8d9092)); c.ellipse(x - s * 18.0, y + 28.0, 14.0, 14.0, col(0xb23a2e)); c.ellipse(x - s * 18.0, y + 28.0, 7.0, 7.0, bg); } c.ellipse(x, y - 6.0, 4.0, 4.0, INK); }
-        5 => { c.ellipse(x - 24.0, y + 8.0, 21.0, 24.0, fg); c.ellipse(x + 24.0, y + 8.0, 21.0, 24.0, fg); c.rect(x - 26.0, y - 15.0, 52.0, 30.0, fg); c.line((x - 32.0, y), (x - 14.0, y), 6.0, INK); c.line((x - 23.0, y - 9.0), (x - 23.0, y + 9.0), 6.0, INK); for (a, b) in [(18.0, 5.0), (29.0, -6.0)] { c.ellipse(x + a, y + b, 5.5, 5.5, col(0xd9463c)); } }
-        6 => { c.ellipse(x, y + 6.0, 44.0, 25.0, INK); c.ellipse(x, y + 5.0, 41.0, 22.0, col(0xc9822e)); c.ellipse(x - 3.0, y - 1.0, 35.0, 14.0, col(0xe0a04a)); for k in 0..3 { let a = x - 22.0 + k as f32 * 20.0; c.line((a, y + 8.0), (a + 12.0, y - 12.0), 5.0, col(0x8a4a22)); } }
-        7 => { c.ellipse(x, y, 44.0, 44.0, INK); c.ellipse(x, y, 25.0, 25.0, col(0xb8bcc0)); c.ellipse(x, y, 8.0, 8.0, INK); for k in 0..12 { let a = k as f32 / 12.0 * TAU; c.line((x + a.cos() * 38.0, y + a.sin() * 38.0), (x + a.cos() * 44.0, y + a.sin() * 44.0), 5.0, col(0x55585c)); } }
-        8 => { c.poly(&[(x - 21.0, y - 4.0), (x + 21.0, y - 4.0), (x, y + 48.0)], col(0xd99a4e)); for (a, b, q) in [(-12.0, -12.0, 0xf2a0b8), (12.0, -12.0, 0xfff1d6), (0.0, -30.0, 0x9a5a34)] { c.ellipse(x + a, y + b, 17.0, 16.0, col(q)); } c.ellipse(x, y - 46.0, 5.0, 5.0, col(0xd9463c)); }
-        9 => { c.ellipse(x - 24.0, y, 21.0, 21.0, col(0xf6c63c)); c.ellipse(x - 24.0, y, 10.0, 10.0, bg); c.line((x - 5.0, y), (x + 42.0, y), 9.0, col(0xf6c63c)); for a in [26.0, 40.0] { c.line((x + a, y), (x + a, y + 16.0), 8.0, col(0xf6c63c)); } }
-        10 => { c.rect(x - 22.0, y - 26.0, 44.0, 52.0, col(0xd6447a)); for k in 0..6 { let b = y - 21.0 + k as f32 * 8.5; c.line((x - 22.0, b), (x + 22.0, b + 4.0), 2.5, col(0xf7c6d8)); } for s in [-31.0, 31.0] { c.rect(x - 29.0, y + s - 5.0, 58.0, 10.0, col(0xb8834a)); } c.line((x + 26.0, y - 40.0), (x + 46.0, y + 36.0), 3.5, col(0x8d9092)); }
-        11 => { let p = [(x, y - 48.0), (x + 32.0, y - 10.0), (x, y + 30.0), (x - 32.0, y - 10.0)]; c.poly(&p, col(0xf0b63a)); c.poly(&[p[0], p[1], (x, y - 10.0)], col(0xd9463c)); c.poly(&[p[2], p[3], (x, y - 10.0)], col(0xd9463c)); c.line(p[0], p[2], 2.5, INK); c.line(p[1], p[3], 2.5, INK); c.path(&[p[2], (x + 10.0, y + 38.0), (x - 4.0, y + 46.0), (x + 8.0, y + 54.0)], 3.0, white); }
-        12 => { c.ellipse(x - 16.0, y + 8.0, 22.0, 22.0, col(0xd9463c)); c.ellipse(x + 17.0, y + 12.0, 20.0, 20.0, col(0xe87f35)); c.line((x - 16.0, y - 12.0), (x - 10.0, y - 26.0), 4.0, col(0x6b4a2a)); c.ellipse(x - 1.0, y - 24.0, 12.0, 6.0, col(0x3d8a5a)); c.path(&[(x - 38.0, y + 30.0), (x - 8.0, y + 40.0), (x + 24.0, y + 36.0), (x + 42.0, y + 18.0)], 13.0, col(0xd98f2a)); }
-        _ => { c.ellipse(x, y + 4.0, 40.0, 36.0, INK); c.ellipse(x, y + 5.0, 37.0, 33.0, white); for s in [-1.0, 1.0] { c.ellipse(x + s * 30.0, y - 26.0, 14.0, 14.0, INK); c.ellipse(x + s * 15.0, y - 1.0, 10.0, 12.0, INK); c.ellipse(x + s * 14.0, y - 2.0, 3.5, 4.0, white); } c.ellipse(x, y + 15.0, 7.0, 5.0, INK); }
+        0 => {
+            c.poly(&[(x - 22.0, y - 26.0), (x + 18.0, y - 26.0), (x + 14.0, y + 38.0), (x - 18.0, y + 38.0)], col(0xf0b63a));
+            c.path(&[(x + 17.0, y - 12.0), (x + 34.0, y - 8.0), (x + 32.0, y + 16.0), (x + 15.0, y + 20.0)], 6.0, white);
+            for k in 0..4 { c.ellipse(x - 18.0 + k as f32 * 11.0, y - 28.0 - (k % 2) as f32 * 5.0, 10.0, 9.0, white); }
+        }
+        1 => {
+            c.poly(&[(x - 34.0, y - 18.0), (x + 34.0, y - 18.0), (x + 24.0, y + 22.0), (x - 26.0, y + 22.0)], col(0x2d5c8a));
+            c.path(&[(x - 48.0, y - 32.0), (x - 36.0, y - 30.0), (x - 24.0, y + 24.0), (x + 26.0, y + 24.0)], 5.0, INK); for s in [-16.0, 16.0] { c.ellipse(x + s, y + 36.0, 7.0, 7.0, INK); }
+            for k in 0..3 { c.ellipse(x - 18.0 + k as f32 * 18.0, y - 24.0, 11.0, 11.0, col(SPRAY[k])); }
+        }
+        2 => {
+            for (k, (r, q)) in [(38.0, 0x8a4a22), (30.0, 0xf7d9e0), (22.0, 0xd9543a)].iter().enumerate() {
+                let y = y + 34.0 - k as f32 * 22.0; c.rect(x - r, y - 20.0, r * 2.0, 20.0, col(*q)); c.line((x - r, y - 20.0), (x + r, y - 20.0), 6.0, white);
+            }
+            crown_on(&mut c, x, y - 32.0, 13.0);
+        }
+        3 => {
+            c.shape((x - 40.0, x + 40.0), (y - 4.0, y + 40.0), white, |a, b| ((a - x) / 40.0).hypot((b - y + 4.0) / 42.0) * 40.0 - 40.0 + if b < y - 4.0 { 90.0 } else { 0.0 });
+            c.ellipse(x, y - 5.0, 39.0, 13.0, col(0x3a1440));
+            for k in 0..4 { c.ellipse(x - 21.0 + k as f32 * 14.0, y - 12.0 - (k % 2) as f32 * 5.0, 8.0, 8.0, col([0xf0b63a, 0xd9463c, 0x4aa86a, 0xf0b63a][k])); }
+        }
+        4 => {
+            for s in [-1.0, 1.0] {
+                c.line((x + s * 20.0, y - 40.0), (x - s * 13.0, y + 16.0), 7.0, col(0x8d9092)); c.ellipse(x - s * 18.0, y + 28.0, 14.0, 14.0, col(0xb23a2e));
+                c.ellipse(x - s * 18.0, y + 28.0, 7.0, 7.0, bg);
+            }
+            c.ellipse(x, y - 6.0, 4.0, 4.0, INK);
+        }
+        5 => {
+            c.ellipse(x - 24.0, y + 8.0, 21.0, 24.0, fg); c.ellipse(x + 24.0, y + 8.0, 21.0, 24.0, fg); c.rect(x - 26.0, y - 15.0, 52.0, 30.0, fg); c.line((x - 32.0, y), (x - 14.0, y), 6.0, INK);
+            c.line((x - 23.0, y - 9.0), (x - 23.0, y + 9.0), 6.0, INK); for (a, b) in [(18.0, 5.0), (29.0, -6.0)] { c.ellipse(x + a, y + b, 5.5, 5.5, col(0xd9463c)); }
+        }
+        6 => {
+            c.ellipse(x, y + 6.0, 44.0, 25.0, INK); c.ellipse(x, y + 5.0, 41.0, 22.0, col(0xc9822e)); c.ellipse(x - 3.0, y - 1.0, 35.0, 14.0, col(0xe0a04a));
+            for k in 0..3 { let a = x - 22.0 + k as f32 * 20.0; c.line((a, y + 8.0), (a + 12.0, y - 12.0), 5.0, col(0x8a4a22)); }
+        }
+        7 => {
+            c.ellipse(x, y, 44.0, 44.0, INK); c.ellipse(x, y, 25.0, 25.0, col(0xb8bcc0)); c.ellipse(x, y, 8.0, 8.0, INK);
+            for k in 0..12 { let a = k as f32 / 12.0 * TAU; c.line((x + a.cos() * 38.0, y + a.sin() * 38.0), (x + a.cos() * 44.0, y + a.sin() * 44.0), 5.0, col(0x55585c)); }
+        }
+        8 => {
+            c.poly(&[(x - 21.0, y - 4.0), (x + 21.0, y - 4.0), (x, y + 48.0)], col(0xd99a4e));
+            for (a, b, q) in [(-12.0, -12.0, 0xf2a0b8), (12.0, -12.0, 0xfff1d6), (0.0, -30.0, 0x9a5a34)] { c.ellipse(x + a, y + b, 17.0, 16.0, col(q)); }
+            c.ellipse(x, y - 46.0, 5.0, 5.0, col(0xd9463c));
+        }
+        9 => {
+            c.ellipse(x - 24.0, y, 21.0, 21.0, col(0xf6c63c)); c.ellipse(x - 24.0, y, 10.0, 10.0, bg); c.line((x - 5.0, y), (x + 42.0, y), 9.0, col(0xf6c63c));
+            for a in [26.0, 40.0] { c.line((x + a, y), (x + a, y + 16.0), 8.0, col(0xf6c63c)); }
+        }
+        10 => {
+            c.rect(x - 22.0, y - 26.0, 44.0, 52.0, col(0xd6447a)); for k in 0..6 { let b = y - 21.0 + k as f32 * 8.5; c.line((x - 22.0, b), (x + 22.0, b + 4.0), 2.5, col(0xf7c6d8)); }
+            for s in [-31.0, 31.0] { c.rect(x - 29.0, y + s - 5.0, 58.0, 10.0, col(0xb8834a)); } c.line((x + 26.0, y - 40.0), (x + 46.0, y + 36.0), 3.5, col(0x8d9092));
+        }
+        11 => {
+            let p = [(x, y - 48.0), (x + 32.0, y - 10.0), (x, y + 30.0), (x - 32.0, y - 10.0)]; c.poly(&p, col(0xf0b63a)); c.poly(&[p[0], p[1], (x, y - 10.0)], col(0xd9463c));
+            c.poly(&[p[2], p[3], (x, y - 10.0)], col(0xd9463c)); c.line(p[0], p[2], 2.5, INK); c.line(p[1], p[3], 2.5, INK);
+            c.path(&[p[2], (x + 10.0, y + 38.0), (x - 4.0, y + 46.0), (x + 8.0, y + 54.0)], 3.0, white);
+        }
+        12 => {
+            c.ellipse(x - 16.0, y + 8.0, 22.0, 22.0, col(0xd9463c)); c.ellipse(x + 17.0, y + 12.0, 20.0, 20.0, col(0xe87f35)); c.line((x - 16.0, y - 12.0), (x - 10.0, y - 26.0), 4.0, col(0x6b4a2a));
+            c.ellipse(x - 1.0, y - 24.0, 12.0, 6.0, col(0x3d8a5a)); c.path(&[(x - 38.0, y + 30.0), (x - 8.0, y + 40.0), (x + 24.0, y + 36.0), (x + 42.0, y + 18.0)], 13.0, col(0xd98f2a));
+        }
+        _ => {
+            c.ellipse(x, y + 4.0, 40.0, 36.0, INK); c.ellipse(x, y + 5.0, 37.0, 33.0, white);
+            for s in [-1.0, 1.0] { c.ellipse(x + s * 30.0, y - 26.0, 14.0, 14.0, INK); c.ellipse(x + s * 15.0, y - 1.0, 10.0, 12.0, INK); c.ellipse(x + s * 14.0, y - 2.0, 3.5, 4.0, white); }
+            c.ellipse(x, y + 15.0, 7.0, 5.0, INK);
+        }
     }
-    let (font, size) = if n % 3 == 1 { (&f.tag, 78.0) } else { (&f.sign, 70.0) }; let cx = if left { 122.0 + (w - 142.0) * 0.5 } else { 20.0 + (w - 142.0) * 0.5 }; c.bold(font, t, cx, 88.0, size, w - 168.0, fg, back, 3.2);
+    let (font, size) = if n % 3 == 1 { (&f.tag, 78.0) } else { (&f.sign, 70.0) }; let cx = if left { 122.0 + (w - 142.0) * 0.5 } else { 20.0 + (w - 142.0) * 0.5 };
+    c.bold(font, t, cx, 88.0, size, w - 168.0, fg, back, 3.2);
     // sun, rain and rust
     c.each(|x, y, p| {
-        let e = x.min(w - x).min(y.min(h - y)); let s = n as u32 * 7 + 60; let bare = cloud(x * 0.045, y * 0.06, s) + 0.17 * sstep(14.0, 0.0, e); let old = 0.12 + 0.2 * cloud(x * 0.008, y * 0.02, s + 3); let l = (p[0] as f32 * 0.3 + p[1] as f32 * 0.59 + p[2] as f32 * 0.11) * 0.7 + 66.0;
-        let run = 1.0 - 0.18 * lumps(x * 0.07, y * 0.006, s + 5) * sstep(0.0, h, y); let faded = [0, 1, 2].map(|k| mix(p[k] as f32, l, old) * run); let g = sstep(0.8, 0.84, bare); let rust = [120.0, 74.0, 48.0].map(|v: f32| v * (0.7 + 0.6 * lumps(x * 0.2, y * 0.2, s + 8)));
+        let e = x.min(w - x).min(y.min(h - y)); let s = n as u32 * 7 + 60; let bare = cloud(x * 0.045, y * 0.06, s) + 0.17 * sstep(14.0, 0.0, e);
+        let old = 0.12 + 0.2 * cloud(x * 0.008, y * 0.02, s + 3); let l = (p[0] as f32 * 0.3 + p[1] as f32 * 0.59 + p[2] as f32 * 0.11) * 0.7 + 66.0;
+        let run = 1.0 - 0.18 * lumps(x * 0.07, y * 0.006, s + 5) * sstep(0.0, h, y); let faded = [0, 1, 2].map(|k| mix(p[k] as f32, l, old) * run); let g = sstep(0.8, 0.84, bare);
+        let rust = [120.0, 74.0, 48.0].map(|v: f32| v * (0.7 + 0.6 * lumps(x * 0.2, y * 0.2, s + 8)));
         [mix(faded[0], rust[0], g) as u8, mix(faded[1], rust[1], g) as u8, mix(faded[2], rust[2], g) as u8, 255]
     });
     for (x, y) in [(16.0, 16.0), (w - 16.0, 16.0), (16.0, h - 16.0), (w - 16.0, h - 16.0)] { c.ellipse(x, y, 4.0, 4.0, rgba(0x6e6a62)); c.ellipse(x - 1.0, y - 1.0, 1.6, 1.6, rgba(0xcfcabd)); }
@@ -667,11 +764,15 @@ fn sign(f: &Fonts, n: usize, t: &str) -> Canvas {
 /// Six posters: a samba night, a football final, a fair of sweets, a lost teddy, guitar lessons and a day of kites.
 fn poster(f: &Fonts, n: usize) -> Canvas {
     let (w, h) = (340.0f32, 510.0f32); let mut c = Canvas::new(340, 510); let (cx, white) = (170.0, rgba(0xfff6e0)); let q = |h: u32| rgba(h);
-    let fall = |c: &mut Canvas, a: u32, b: u32| c.each(|_, y, _| { let (a, b, t) = (rgba(a), rgba(b), y / h); [mix(a[0] as f32, b[0] as f32, t) as u8, mix(a[1] as f32, b[1] as f32, t) as u8, mix(a[2] as f32, b[2] as f32, t) as u8, 255] });
+    let fall = |c: &mut Canvas, a: u32, b: u32| c.each(|_, y, _| {
+        let (a, b, t) = (rgba(a), rgba(b), y / h); [mix(a[0] as f32, b[0] as f32, t) as u8, mix(a[1] as f32, b[1] as f32, t) as u8, mix(a[2] as f32, b[2] as f32, t) as u8, 255]
+    });
     match n {
         0 => {
-            fall(&mut c, 0x4a2370, 0xe0603a); c.ellipse(cx, 268.0, 128.0, 128.0, q(0xf6b83c)); for k in 0..24 { let a = k as f32 / 24.0 * TAU; c.line((cx + a.cos() * 138.0, 268.0 + a.sin() * 138.0), (cx + a.cos() * 156.0, 268.0 + a.sin() * 156.0), 7.0, q(0xf6b83c)); }
-            gummy(&mut c, cx, 272.0, 92.0, q(0xd9364e), true, false); c.ellipse(cx + 80.0, 200.0, 33.0, 33.0, INK); c.ellipse(cx + 80.0, 200.0, 28.0, 28.0, q(0xf3e3c0)); for k in 0..6 { let a = k as f32 / 6.0 * TAU; c.ellipse(cx + 80.0 + a.cos() * 30.0, 200.0 + a.sin() * 30.0, 5.5, 5.5, q(0x9a9c9e)); } c.ellipse(cx + 58.0, 226.0, 13.0, 12.0, q(0xd9364e));
+            fall(&mut c, 0x4a2370, 0xe0603a); c.ellipse(cx, 268.0, 128.0, 128.0, q(0xf6b83c));
+            for k in 0..24 { let a = k as f32 / 24.0 * TAU; c.line((cx + a.cos() * 138.0, 268.0 + a.sin() * 138.0), (cx + a.cos() * 156.0, 268.0 + a.sin() * 156.0), 7.0, q(0xf6b83c)); }
+            gummy(&mut c, cx, 272.0, 92.0, q(0xd9364e), true, false); c.ellipse(cx + 80.0, 200.0, 33.0, 33.0, INK); c.ellipse(cx + 80.0, 200.0, 28.0, 28.0, q(0xf3e3c0));
+            for k in 0..6 { let a = k as f32 / 6.0 * TAU; c.ellipse(cx + 80.0 + a.cos() * 30.0, 200.0 + a.sin() * 30.0, 5.5, 5.5, q(0x9a9c9e)); } c.ellipse(cx + 58.0, 226.0, 13.0, 12.0, q(0xd9364e));
             for (x, y, s) in [(42.0, 210.0, 36.0), (292.0, 330.0, 40.0), (52.0, 372.0, 30.0)] { note(&mut c, x, y, s, white); }
             c.bold(&f.sign, "NOITE DE", cx, 50.0, 40.0, 300.0, white, q(0x2a1145), 2.5); c.bold(&f.sign, "SAMBA", cx, 132.0, 86.0, 310.0, q(0xffd45a), q(0x2a1145), 4.0);
             c.rect(0.0, 418.0, w, 92.0, q(0x2a1145)); c.fit(&f.sign, "SÁBADO · 21 HORAS", cx, 458.0, 36.0, 300.0, q(0xffd45a)); c.fit(&f.sign, "NO BAR DO GUMMY", cx, 495.0, 28.0, 300.0, white);
@@ -679,44 +780,72 @@ fn poster(f: &Fonts, n: usize) -> Canvas {
         1 => {
             c.rect(0.0, 0.0, w, h, q(0xc93b3b)); c.poly(&[(w, 0.0), (w, h), (0.0, h), (0.0, 420.0), (w, 150.0)], q(0x2f8a55)); c.line((-10.0, 425.0), (w + 10.0, 148.0), 9.0, white);
             let (x, y, r) = (cx, 286.0, 84.0); c.ellipse(x, y, r + 5.0, r + 5.0, INK); c.ellipse(x, y, r, r, white); let ring = |a: f32, d: f32| (x + a.sin() * d * r, y - a.cos() * d * r);
-            c.poly(&[0, 1, 2, 3, 4].map(|k| ring(k as f32 / 5.0 * TAU, 0.34)), INK); for k in 0..5 { let a = k as f32 / 5.0 * TAU; c.line(ring(a, 0.34), ring(a, 0.72), 5.0, INK); c.poly(&[ring(a, 0.7), ring(a + 0.3, 0.84), ring(a + 0.22, 0.99), ring(a - 0.22, 0.99), ring(a - 0.3, 0.84)], INK); c.line(ring(a + 0.3, 0.84), ring(a + TAU / 5.0 - 0.3, 0.84), 4.0, INK); }
-            c.bold(&f.sign, "GRANDE FINAL", cx, 62.0, 56.0, 310.0, q(0xffd45a), INK, 3.0); c.bold(&f.sign, "URSOS", cx - 38.0, 152.0, 84.0, 230.0, white, INK, 4.0); c.bold(&f.sign, "x", cx, 196.0, 44.0, 60.0, q(0xffd45a), INK, 3.0); c.bold(&f.sign, "JUJUBAS", cx, 436.0, 78.0, 300.0, white, INK, 4.0);
+            c.poly(&[0, 1, 2, 3, 4].map(|k| ring(k as f32 / 5.0 * TAU, 0.34)), INK);
+            for k in 0..5 {
+                let a = k as f32 / 5.0 * TAU; c.line(ring(a, 0.34), ring(a, 0.72), 5.0, INK);
+                c.poly(&[ring(a, 0.7), ring(a + 0.3, 0.84), ring(a + 0.22, 0.99), ring(a - 0.22, 0.99), ring(a - 0.3, 0.84)], INK);
+                c.line(ring(a + 0.3, 0.84), ring(a + TAU / 5.0 - 0.3, 0.84), 4.0, INK);
+            }
+            c.bold(&f.sign, "GRANDE FINAL", cx, 62.0, 56.0, 310.0, q(0xffd45a), INK, 3.0); c.bold(&f.sign, "URSOS", cx - 38.0, 152.0, 84.0, 230.0, white, INK, 4.0);
+            c.bold(&f.sign, "x", cx, 196.0, 44.0, 60.0, q(0xffd45a), INK, 3.0); c.bold(&f.sign, "JUJUBAS", cx, 436.0, 78.0, 300.0, white, INK, 4.0);
             c.rect(0.0, 456.0, w, 54.0, INK); c.fit(&f.sign, "DOMINGO · 16 H · CAMPO DO MORRO", cx, 492.0, 30.0, 312.0, q(0xffd45a));
         }
         2 => {
             c.each(|x, y, _| if ((y - 250.0).atan2(x - 170.0) / TAU * 18.0).rem_euclid(2.0) < 1.0 { q(0xf7c9d4) } else { q(0xfff1d6) }); sweet(&mut c, cx - 4.0, 262.0, 62.0, -0.35, q(0xd9364e));
-            for (x, y, k) in [(66.0, 168.0, 0x3f9cc4), (282.0, 356.0, 0x4aa86a)] { c.line((x, y), (x + 14.0, y + 92.0), 7.0, white); c.ellipse(x, y, 35.0, 35.0, INK); c.ellipse(x, y, 32.0, 32.0, q(k)); let s: Vec<_> = (0..26).map(|n| { let a = n as f32 * 0.5; (x + a.cos() * a * 2.1, y + a.sin() * a * 2.1) }).collect(); c.path(&s, 5.0, white); }
+            for (x, y, k) in [(66.0, 168.0, 0x3f9cc4), (282.0, 356.0, 0x4aa86a)] {
+                c.line((x, y), (x + 14.0, y + 92.0), 7.0, white); c.ellipse(x, y, 35.0, 35.0, INK); c.ellipse(x, y, 32.0, 32.0, q(k));
+                let s: Vec<_> = (0..26).map(|n| { let a = n as f32 * 0.5; (x + a.cos() * a * 2.1, y + a.sin() * a * 2.1) }).collect(); c.path(&s, 5.0, white);
+            }
             c.bold(&f.tag, "FEIRA DE", cx, 54.0, 48.0, 300.0, q(0x7a2d5c), white, 3.0); c.bold(&f.tag, "DOCES", cx, 130.0, 88.0, 300.0, q(0xd9364e), white, 4.0);
             c.rect(0.0, 404.0, w, 106.0, q(0x7a2d5c)); c.fit(&f.sign, "BRIGADEIRO · COCADA · QUINDIM", cx, 438.0, 28.0, 306.0, q(0xffd45a)); c.fit(&f.sign, "TODA QUINTA NA PRAÇA", cx, 488.0, 40.0, 306.0, white);
         }
         3 => {
-            c.rect(0.0, 0.0, w, h, q(0xf3eee0)); c.fit(&f.sign, "PROCURA-SE", cx, 74.0, 70.0, 306.0, q(0xb23a2e)); c.rect(52.0, 94.0, 236.0, 214.0, INK); c.rect(57.0, 99.0, 226.0, 204.0, q(0x9fc4d6)); c.ellipse(cx, 330.0, 150.0, 60.0, q(0xf3eee0)); c.rect(57.0, 270.0, 226.0, 33.0, q(0x7fa66a));
-            gummy(&mut c, cx, 212.0, 78.0, q(0xa8713c), false, false); c.poly(&[(cx - 26.0, 206.0), (cx, 214.0), (cx - 26.0, 224.0)], q(0xd9364e)); c.poly(&[(cx + 26.0, 206.0), (cx, 214.0), (cx + 26.0, 224.0)], q(0xd9364e)); c.rect(0.0, 308.0, w, 30.0, q(0xf3eee0)); c.rect(52.0, 303.0, 236.0, 5.0, INK);
-            c.fit(&f.sign, "URSINHO TUTU", cx, 352.0, 40.0, 300.0, INK); c.fit(&f.tag, "sumiu perto da escadaria", cx, 384.0, 28.0, 300.0, q(0x3a3d40)); c.fit(&f.sign, "RECOMPENSA: UM SACO DE BALAS", cx, 420.0, 28.0, 306.0, q(0xb23a2e));
-            for k in 0..8 { let x = k as f32 * 42.5; let mut t = Canvas::new(74, 30); t.fit(&f.sign, "TUTU", 37.0, 25.0, 26.0, 70.0, INK); if k != 2 && k != 5 { c.stamp(&t, x + 21.0, 472.0, -TAU / 4.0, 0.95); } c.line((x, 436.0), (x, h), 1.5, thin(INK, 0.6)); }
+            c.rect(0.0, 0.0, w, h, q(0xf3eee0)); c.fit(&f.sign, "PROCURA-SE", cx, 74.0, 70.0, 306.0, q(0xb23a2e)); c.rect(52.0, 94.0, 236.0, 214.0, INK);
+            c.rect(57.0, 99.0, 226.0, 204.0, q(0x9fc4d6)); c.ellipse(cx, 330.0, 150.0, 60.0, q(0xf3eee0)); c.rect(57.0, 270.0, 226.0, 33.0, q(0x7fa66a));
+            gummy(&mut c, cx, 212.0, 78.0, q(0xa8713c), false, false); c.poly(&[(cx - 26.0, 206.0), (cx, 214.0), (cx - 26.0, 224.0)], q(0xd9364e));
+            c.poly(&[(cx + 26.0, 206.0), (cx, 214.0), (cx + 26.0, 224.0)], q(0xd9364e)); c.rect(0.0, 308.0, w, 30.0, q(0xf3eee0)); c.rect(52.0, 303.0, 236.0, 5.0, INK);
+            c.fit(&f.sign, "URSINHO TUTU", cx, 352.0, 40.0, 300.0, INK); c.fit(&f.tag, "sumiu perto da escadaria", cx, 384.0, 28.0, 300.0, q(0x3a3d40));
+            c.fit(&f.sign, "RECOMPENSA: UM SACO DE BALAS", cx, 420.0, 28.0, 306.0, q(0xb23a2e));
+            for k in 0..8 {
+                let x = k as f32 * 42.5; let mut t = Canvas::new(74, 30); t.fit(&f.sign, "TUTU", 37.0, 25.0, 26.0, 70.0, INK); if k != 2 && k != 5 { c.stamp(&t, x + 21.0, 472.0, -TAU / 4.0, 0.95); }
+                c.line((x, 436.0), (x, h), 1.5, thin(INK, 0.6));
+            }
             c.each(|x, y, p| { let k = (x / 42.5) as i32; if y > 438.0 + 3.0 * lumps(x * 0.3, 0.0, 5) && (k == 2 || k == 5) { [0; 4] } else { p } });
         }
         4 => {
-            fall(&mut c, 0x1f8a8a, 0x14505e); let mut g = Canvas::new(170, 400); let (wood, x) = (q(0xe09a45), 85.0); g.rect(x - 11.0, 20.0, 22.0, 190.0, q(0x4a2a18)); g.rect(x - 17.0, 6.0, 34.0, 44.0, q(0x6b3d20)); for (y, r) in [(222.0, 50.0), (306.0, 72.0)] { g.ellipse(x, y, r + 4.0, r * 0.92 + 4.0, INK); }
-            for (y, r) in [(222.0, 50.0), (306.0, 72.0)] { g.ellipse(x, y, r, r * 0.92, wood); } g.ellipse(x, 252.0, 25.0, 25.0, q(0x3a1d10)); g.rect(x - 28.0, 330.0, 56.0, 9.0, q(0x4a2a18)); for k in 0..6 { let a = x - 8.0 + k as f32 * 3.2; g.line((a, 40.0), (a, 332.0), 1.0, white); } for k in 0..9 { g.line((x - 11.0, 66.0 + k as f32 * 15.0), (x + 11.0, 66.0 + k as f32 * 15.0), 1.5, q(0xd8d2c4)); }
+            fall(&mut c, 0x1f8a8a, 0x14505e); let mut g = Canvas::new(170, 400); let (wood, x) = (q(0xe09a45), 85.0); g.rect(x - 11.0, 20.0, 22.0, 190.0, q(0x4a2a18));
+            g.rect(x - 17.0, 6.0, 34.0, 44.0, q(0x6b3d20)); for (y, r) in [(222.0, 50.0), (306.0, 72.0)] { g.ellipse(x, y, r + 4.0, r * 0.92 + 4.0, INK); }
+            for (y, r) in [(222.0, 50.0), (306.0, 72.0)] { g.ellipse(x, y, r, r * 0.92, wood); } g.ellipse(x, 252.0, 25.0, 25.0, q(0x3a1d10)); g.rect(x - 28.0, 330.0, 56.0, 9.0, q(0x4a2a18));
+            for k in 0..6 { let a = x - 8.0 + k as f32 * 3.2; g.line((a, 40.0), (a, 332.0), 1.0, white); }
+            for k in 0..9 { g.line((x - 11.0, 66.0 + k as f32 * 15.0), (x + 11.0, 66.0 + k as f32 * 15.0), 1.5, q(0xd8d2c4)); }
             c.ellipse(cx, 280.0, 132.0, 132.0, q(0xf6b83c)); c.stamp(&g, cx, 270.0, 0.55, 0.86); for (x, y, s) in [(48.0, 200.0, 40.0), (286.0, 390.0, 34.0)] { note(&mut c, x, y, s, white); }
-            c.bold(&f.sign, "AULAS DE", cx, 48.0, 40.0, 300.0, white, q(0x0d3640), 2.5); c.bold(&f.sign, "VIOLÃO", cx, 146.0, 84.0, 306.0, q(0xffd45a), q(0x0d3640), 4.0); c.rect(0.0, 428.0, w, 82.0, q(0x0d3640)); c.fit(&f.tag, "com Dona Lindalva", cx, 462.0, 36.0, 300.0, white); c.fit(&f.sign, "PRIMEIRA AULA GRÁTIS", cx, 498.0, 30.0, 300.0, q(0xffd45a));
+            c.bold(&f.sign, "AULAS DE", cx, 48.0, 40.0, 300.0, white, q(0x0d3640), 2.5); c.bold(&f.sign, "VIOLÃO", cx, 146.0, 84.0, 306.0, q(0xffd45a), q(0x0d3640), 4.0);
+            c.rect(0.0, 428.0, w, 82.0, q(0x0d3640)); c.fit(&f.tag, "com Dona Lindalva", cx, 462.0, 36.0, 300.0, white); c.fit(&f.sign, "PRIMEIRA AULA GRÁTIS", cx, 498.0, 30.0, 300.0, q(0xffd45a));
         }
         _ => {
-            fall(&mut c, 0x3f9cd4, 0xbfe6ee); for (x, y, r) in [(70.0, 190.0, 26.0), (104.0, 180.0, 34.0), (140.0, 192.0, 24.0), (232.0, 366.0, 24.0), (264.0, 356.0, 32.0), (300.0, 368.0, 22.0)] { c.ellipse(x, y, r * 1.2, r * 0.8, thin(white, 0.9)); }
-            for (x, y, s, a, b) in [(110.0, 270.0, 62.0, 0xd9364e, 0xf6c63c), (236.0, 210.0, 50.0, 0x4aa86a, 0xffffff), (250.0, 330.0, 34.0, 0x8a62b8, 0xe87f35), (60.0, 370.0, 28.0, 0xe87f35, 0x3f6fc4)] {
-                let p = [(x + s * 0.2, y - s), (x + s * 0.75, y - s * 0.05), (x - s * 0.2, y + s), (x - s * 0.75, y + s * 0.05)]; c.poly(&p, q(a)); c.poly(&[p[0], p[1], (x, y)], q(b)); c.poly(&[p[2], p[3], (x, y)], q(b)); c.line(p[0], p[2], 3.0, INK); c.line(p[1], p[3], 3.0, INK);
-                let tail: Vec<_> = (0..14).map(|k| { let t = k as f32; (p[2].0 - t * s * 0.05 + (t * 0.9).sin() * s * 0.12, p[2].1 + t * s * 0.09) }).collect(); c.path(&tail, 2.5, INK); for k in [3, 7, 11] { let (x, y) = tail[k]; c.poly(&[(x - s * 0.16, y - s * 0.08), (x + s * 0.16, y + s * 0.08), (x + s * 0.16, y - s * 0.08), (x - s * 0.16, y + s * 0.08)], q(b)); }
+            fall(&mut c, 0x3f9cd4, 0xbfe6ee);
+            for (x, y, r) in [(70.0, 190.0, 26.0), (104.0, 180.0, 34.0), (140.0, 192.0, 24.0), (232.0, 366.0, 24.0), (264.0, 356.0, 32.0), (300.0, 368.0, 22.0)] {
+                c.ellipse(x, y, r * 1.2, r * 0.8, thin(white, 0.9));
             }
-            c.bold(&f.tag, "FESTIVAL DE", cx, 52.0, 44.0, 306.0, white, q(0x14486b), 3.0); c.bold(&f.tag, "PIPAS", cx, 130.0, 88.0, 300.0, q(0xffd45a), q(0x14486b), 4.0); c.rect(0.0, 438.0, w, 72.0, q(0xd9364e)); c.fit(&f.sign, "DOMINGO NA LAJE DO BETO", cx, 484.0, 34.0, 306.0, white);
+            for (x, y, s, a, b) in [(110.0, 270.0, 62.0, 0xd9364e, 0xf6c63c), (236.0, 210.0, 50.0, 0x4aa86a, 0xffffff), (250.0, 330.0, 34.0, 0x8a62b8, 0xe87f35), (60.0, 370.0, 28.0, 0xe87f35, 0x3f6fc4)] {
+                let p = [(x + s * 0.2, y - s), (x + s * 0.75, y - s * 0.05), (x - s * 0.2, y + s), (x - s * 0.75, y + s * 0.05)]; c.poly(&p, q(a)); c.poly(&[p[0], p[1], (x, y)], q(b));
+                c.poly(&[p[2], p[3], (x, y)], q(b)); c.line(p[0], p[2], 3.0, INK); c.line(p[1], p[3], 3.0, INK);
+                let tail: Vec<_> = (0..14).map(|k| { let t = k as f32; (p[2].0 - t * s * 0.05 + (t * 0.9).sin() * s * 0.12, p[2].1 + t * s * 0.09) }).collect(); c.path(&tail, 2.5, INK);
+                for k in [3, 7, 11] { let (x, y) = tail[k]; c.poly(&[(x - s * 0.16, y - s * 0.08), (x + s * 0.16, y + s * 0.08), (x + s * 0.16, y - s * 0.08), (x - s * 0.16, y + s * 0.08)], q(b)); }
+            }
+            c.bold(&f.tag, "FESTIVAL DE", cx, 52.0, 44.0, 306.0, white, q(0x14486b), 3.0); c.bold(&f.tag, "PIPAS", cx, 130.0, 88.0, 300.0, q(0xffd45a), q(0x14486b), 4.0);
+            c.rect(0.0, 438.0, w, 72.0, q(0xd9364e)); c.fit(&f.sign, "DOMINGO NA LAJE DO BETO", cx, 484.0, 34.0, 306.0, white);
         }
     }
     // pasted up wet, folded once, bleached, and picked at from the edges
     let s = n as u32 * 13 + 700; let ((kx, ky), size) = ([(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (w, 0.0), (0.0, h)][n], 24.0 + 44.0 * hash(n as i32, 1, 701));
     c.each(|x, y, p| {
-        let e = x.min(w - x).min(y).min(h - y); let corner = (x - kx).abs() + (y - ky).abs() - size; let edge = e.min(corner * 0.7) - 11.0 * cloud(x * 0.05, y * 0.05, s) * lumps(x * 0.013, y * 0.013, s + 4) - 2.0 * lumps(x * 0.35, y * 0.35, s + 5);
-        let fold = sstep(3.0, 0.0, (y - h * 0.5 + 3.0 * lumps(x * 0.02, 1.0, s)).abs()).max(sstep(3.0, 0.0, (x - w * 0.5).abs())); let crease = (cloud(x * 0.022, y * 0.016, s + 6) - 0.5) * 0.5; let old = 0.24 + 0.22 * cloud(x * 0.01, y * 0.01, s + 7) + fold * 0.3;
-        let k = 1.0 + crease - fold * 0.05 - 0.2 * sstep(0.62, 0.8, cloud(x * 0.03, y * 0.008, s + 8)); let core = sstep(5.0, 1.5, edge); let old = old.max(core * 0.9); let a = (edge + 0.5).clamp(0.0, 1.0) * p[3] as f32;
+        let e = x.min(w - x).min(y).min(h - y); let corner = (x - kx).abs() + (y - ky).abs() - size;
+        let edge = e.min(corner * 0.7) - 11.0 * cloud(x * 0.05, y * 0.05, s) * lumps(x * 0.013, y * 0.013, s + 4) - 2.0 * lumps(x * 0.35, y * 0.35, s + 5);
+        let fold = sstep(3.0, 0.0, (y - h * 0.5 + 3.0 * lumps(x * 0.02, 1.0, s)).abs()).max(sstep(3.0, 0.0, (x - w * 0.5).abs())); let crease = (cloud(x * 0.022, y * 0.016, s + 6) - 0.5) * 0.5;
+        let old = 0.24 + 0.22 * cloud(x * 0.01, y * 0.01, s + 7) + fold * 0.3;
+        let k = 1.0 + crease - fold * 0.05 - 0.2 * sstep(0.62, 0.8, cloud(x * 0.03, y * 0.008, s + 8)); let core = sstep(5.0, 1.5, edge); let old = old.max(core * 0.9);
+        let a = (edge + 0.5).clamp(0.0, 1.0) * p[3] as f32;
         [mix(p[0] as f32, 226.0, old) * k, mix(p[1] as f32, 214.0, old) * k, mix(p[2] as f32, 190.0, old) * k, a].map(|v| v.clamp(0.0, 255.0) as u8)
     });
     c
@@ -727,10 +856,22 @@ fn stain(n: usize) -> Canvas {
     c.each(|x, y, _| {
         let (u, v) = (x / w, y / h); let side = sstep(0.0, 0.16, u.min(1.0 - u)); let grain = hash(x as i32 / 2, y as i32 / 2, 811) * 0.4 + 0.8;
         let a = match n {
-            0 => { let col = lumps(u * 9.0, 0.5, 812) * 0.6 + lumps(u * 26.0, v * 1.5, 813) * 0.4; let l = 0.25 + 0.95 * col * side; let body = sstep(l, l * 0.25, v) * sstep(0.25, 0.7, col + 0.2 * (1.0 - v)); (body * 0.8 + 0.5 * sstep(0.1, 0.0, v)) * side * (0.7 + 0.45 * lumps(u * 40.0, v * 5.0, 814)) }
-            1 => { let t = 1.0 - v; let top = 0.18 + 0.4 * cloud(u * 7.0, 0.3, 815); let mud = sstep(top, top * 0.2, t); let spot = sstep(0.7, 0.78, cloud(u * 34.0, v * 17.0, 816)) * sstep(top * 2.4, top * 0.6, t); (mud * (0.55 + 0.45 * cloud(u * 16.0, v * 8.0, 817))).max(spot * 0.75) * side }
-            2 => { let d = ((u - 0.5) * 2.3).hypot((v - 0.58) * if v < 0.58 { 1.75 } else { 2.6 }); sstep(1.0, 0.1, d + (cloud(u * 5.0, v * 4.0, 818) - 0.5) * 0.7) * (0.75 + 0.25 * cloud(u * 14.0, v * 6.0, 819)) }
-            _ => { let d = ((u - 0.5) * 2.05).hypot((v - 0.55) * 2.05); sstep(0.42, 0.62, cloud(u * 9.0, v * 9.0, 820) + 0.5 * (cloud(u * 3.0, v * 3.0, 822) - 0.5) + 0.62 * (0.62 - d)) * sstep(1.0, 0.8, d) * (0.6 + 0.5 * hash(x as i32 / 3, y as i32 / 3, 821)) }
+            0 => {
+                let col = lumps(u * 9.0, 0.5, 812) * 0.6 + lumps(u * 26.0, v * 1.5, 813) * 0.4; let l = 0.25 + 0.95 * col * side;
+                let body = sstep(l, l * 0.25, v) * sstep(0.25, 0.7, col + 0.2 * (1.0 - v)); (body * 0.8 + 0.5 * sstep(0.1, 0.0, v)) * side * (0.7 + 0.45 * lumps(u * 40.0, v * 5.0, 814))
+            }
+            1 => {
+                let t = 1.0 - v; let top = 0.18 + 0.4 * cloud(u * 7.0, 0.3, 815); let mud = sstep(top, top * 0.2, t);
+                let spot = sstep(0.7, 0.78, cloud(u * 34.0, v * 17.0, 816)) * sstep(top * 2.4, top * 0.6, t); (mud * (0.55 + 0.45 * cloud(u * 16.0, v * 8.0, 817))).max(spot * 0.75) * side
+            }
+            2 => {
+                let d = ((u - 0.5) * 2.3).hypot((v - 0.58) * if v < 0.58 { 1.75 } else { 2.6 });
+                sstep(1.0, 0.1, d + (cloud(u * 5.0, v * 4.0, 818) - 0.5) * 0.7) * (0.75 + 0.25 * cloud(u * 14.0, v * 6.0, 819))
+            }
+            _ => {
+                let d = ((u - 0.5) * 2.05).hypot((v - 0.55) * 2.05);
+                sstep(0.42, 0.62, cloud(u * 9.0, v * 9.0, 820) + 0.5 * (cloud(u * 3.0, v * 3.0, 822) - 0.5) + 0.62 * (0.62 - d)) * sstep(1.0, 0.8, d) * (0.6 + 0.5 * hash(x as i32 / 3, y as i32 / 3, 821))
+            }
         };
         [255, 255, 255, (a * grain * 255.0).clamp(0.0, 255.0) as u8]
     });
@@ -741,24 +882,33 @@ fn mural(f: &Fonts) -> Canvas {
     let (w, h) = (1024.0f32, 512.0f32); let mut c = Canvas::new(1024, 512);
     c.each(|x, y, _| {
         let t = y / h + (lumps(x * 0.01, y * 0.03, 830) - 0.5) * 0.12; let ray = ((y - 262.0).atan2(x - 212.0) / TAU * 30.0).rem_euclid(2.0) < 1.0; let k = 0.93 + 0.12 * lumps(x * 0.03, y * 0.3, 831);
-        let a = mix3([58.0, 158.0, 168.0], [240.0, 205.0, 142.0], sstep(0.1, 0.85, t)); let c = mix3(a, [250.0, 226.0, 150.0], if ray { 0.3 } else { 0.0 }); [(c[0] * k).min(255.0) as u8, (c[1] * k).min(255.0) as u8, (c[2] * k).min(255.0) as u8, 255]
+        let a = mix3([58.0, 158.0, 168.0], [240.0, 205.0, 142.0], sstep(0.1, 0.85, t)); let c = mix3(a, [250.0, 226.0, 150.0], if ray { 0.3 } else { 0.0 });
+        [(c[0] * k).min(255.0) as u8, (c[1] * k).min(255.0) as u8, (c[2] * k).min(255.0) as u8, 255]
     });
     // the hill, one house on top of the other
     for row in 0..4 { let mut x = -20.0 + row as f32 * 13.0; let mut n = 0; while x < w {
-        let r = |k: i32| hash(n, row * 9 + k, 832); let (bw, bh) = (44.0 + r(0) * 40.0, 60.0 + r(1) * 34.0); let y = 372.0 + row as f32 * 40.0 - 34.0 * ((x - 150.0) / w * 3.4).sin().max(-0.4) - r(2) * 12.0; let col = rgba([0xc8684a, 0xe8b96a, 0x6fa8a0, 0xd98aa0, 0x7fa3bd, 0xf1e2c0, 0x9a86b4][(r(3) * 6.99) as usize]);
-        c.rect(x - 3.0, y - 3.0, bw + 6.0, bh + 90.0, INK); c.rect(x, y, bw, bh + 90.0, col); c.rect(x, y, bw, 5.0, tone(col, 1.2)); for k in 0..2 { let wx = x + 9.0 + k as f32 * (bw * 0.5); c.rect(wx, y + 15.0, 13.0, 15.0, INK); if r(5 + k) < 0.4 { c.rect(wx + 2.0, y + 17.0, 9.0, 11.0, rgba(0xffd45a)); } } x += bw + 1.0; n += 1;
+        let r = |k: i32| hash(n, row * 9 + k, 832); let (bw, bh) = (44.0 + r(0) * 40.0, 60.0 + r(1) * 34.0);
+        let y = 372.0 + row as f32 * 40.0 - 34.0 * ((x - 150.0) / w * 3.4).sin().max(-0.4) - r(2) * 12.0;
+        let col = rgba([0xc8684a, 0xe8b96a, 0x6fa8a0, 0xd98aa0, 0x7fa3bd, 0xf1e2c0, 0x9a86b4][(r(3) * 6.99) as usize]);
+        c.rect(x - 3.0, y - 3.0, bw + 6.0, bh + 90.0, INK); c.rect(x, y, bw, bh + 90.0, col); c.rect(x, y, bw, 5.0, tone(col, 1.2));
+        for k in 0..2 { let wx = x + 9.0 + k as f32 * (bw * 0.5); c.rect(wx, y + 15.0, 13.0, 15.0, INK); if r(5 + k) < 0.4 { c.rect(wx + 2.0, y + 17.0, 9.0, 11.0, rgba(0xffd45a)); } } x += bw + 1.0;
+        n += 1;
     } }
     gummy(&mut c, 212.0, 282.0, 192.0, rgba(0xd9304a), false, true);
-    for (x, y, r, a, k) in [(520.0, 52.0, 19.0, 0.4, 0x4aa86a), (952.0, 58.0, 22.0, -0.5, 0x8a62b8), (46.0, 96.0, 17.0, 0.9, 0xe87f35), (452.0, 300.0, 17.0, -0.8, 0x3f8fd0), (966.0, 296.0, 18.0, 0.5, 0xf6c63c)] { sweet(&mut c, x, y, r, a, rgba(k)); }
+    for (x, y, r, a, k) in [(520.0, 52.0, 19.0, 0.4, 0x4aa86a), (952.0, 58.0, 22.0, -0.5, 0x8a62b8), (46.0, 96.0, 17.0, 0.9, 0xe87f35), (452.0, 300.0, 17.0, -0.8, 0x3f8fd0), (966.0, 296.0, 18.0, 0.5, 0xf6c63c)] {
+        sweet(&mut c, x, y, r, a, rgba(k));
+    }
     c.tag_in(&f.tag, "REI GUMMY", 704.0, 186.0, 570.0, rgba(0xffd23f), 9); c.tag_in(&f.tag, "TE VIGIA", 710.0, 296.0, 400.0, [255, 255, 255, 255], 10); worn(&mut c, 840); c
 }
 /// A long band of dancing bears for the middle of the square.
 fn frieze(f: &Fonts) -> Canvas {
     let (w, h) = (1480.0f32, 200.0f32); let mut c = Canvas::new(1480, 200); brushed(&mut c, rgba(0x2f8f8a), 850);
     c.rect(0.0, h - 16.0, w, 16.0, rgba(0xf1e2c0)); for k in 0..37 { let x = k as f32 * 40.0 + 20.0; c.ellipse(x, h - 8.0, 11.0, 5.0, rgba([0xd9364e, 0xf0b63a, 0x3f86c4][k % 3])); }
-    for k in 0..50 { let x = k as f32 * 30.0; c.poly(&[(x + 3.0, 4.0), (x + 27.0, 4.0), (x + 15.0, 27.0)], rgba([0xf0b63a, 0xd9364e, 0xf1ead8, 0x8a62b8, 0xe87f35][k % 5])); } c.line((0.0, 4.0), (w, 4.0), 3.0, INK);
+    for k in 0..50 { let x = k as f32 * 30.0; c.poly(&[(x + 3.0, 4.0), (x + 27.0, 4.0), (x + 15.0, 27.0)], rgba([0xf0b63a, 0xd9364e, 0xf1ead8, 0x8a62b8, 0xe87f35][k % 5])); }
+    c.line((0.0, 4.0), (w, 4.0), 3.0, INK);
     for k in 0..8 {
-        let x = if k < 4 { 78.0 + k as f32 * 106.0 } else { w - 78.0 - (k - 4) as f32 * 106.0 }; let y = 112.0 - (k % 2) as f32 * 9.0; gummy(&mut c, x, y, 58.0, rgba([0xd9364e, 0xf0b63a, 0x4aa86a, 0xe87f35, 0x8a62b8, 0x3f9cc4, 0xe37da8, 0xf0b63a][k]), k % 2 == 0, false);
+        let x = if k < 4 { 78.0 + k as f32 * 106.0 } else { w - 78.0 - (k - 4) as f32 * 106.0 }; let y = 112.0 - (k % 2) as f32 * 9.0;
+        gummy(&mut c, x, y, 58.0, rgba([0xd9364e, 0xf0b63a, 0x4aa86a, 0xe87f35, 0x8a62b8, 0x3f9cc4, 0xe37da8, 0xf0b63a][k]), k % 2 == 0, false);
         if k % 4 < 3 { note(&mut c, x + if k < 4 { 48.0 } else { -58.0 }, 74.0 + (k % 3) as f32 * 14.0, 24.0, rgba(0xfff1d6)); }
     }
     c.tag_in(&f.tag, "VIVA O REI GUMMY", w * 0.5, 138.0, 570.0, rgba(0xffd23f), 11); crown_on(&mut c, w * 0.5, 72.0, 19.0); worn(&mut c, 860); c
@@ -767,7 +917,8 @@ fn frieze(f: &Fonts) -> Canvas {
 fn worn(c: &mut Canvas, seed: u32) {
     c.each(|x, y, p| {
         let k = 1.0 - 0.14 * lumps(x * 0.04, y * 0.007, seed); let l = (p[0] as f32 + p[1] as f32 + p[2] as f32) / 3.0 * 0.8 + 50.0; let old = 0.1 + 0.16 * cloud(x * 0.006, y * 0.009, seed + 1);
-        let gone = sstep(0.755, 0.785, cloud(x * 0.03, y * 0.03, seed + 2)); [(mix(p[0] as f32, l, old) * k) as u8, (mix(p[1] as f32, l, old) * k) as u8, (mix(p[2] as f32, l, old) * k) as u8, (p[3] as f32 * (1.0 - gone)) as u8]
+        let gone = sstep(0.755, 0.785, cloud(x * 0.03, y * 0.03, seed + 2));
+        [(mix(p[0] as f32, l, old) * k) as u8, (mix(p[1] as f32, l, old) * k) as u8, (mix(p[2] as f32, l, old) * k) as u8, (p[3] as f32 * (1.0 - gone)) as u8]
     });
 }
 
@@ -775,20 +926,27 @@ fn worn(c: &mut Canvas, seed: u32) {
 pub fn build_atlas(f: &Fonts) -> Atlas {
     let size = 2560; let white = [255u8; 4];
     let small = |w: usize, h: usize, f: &dyn Fn(&mut Canvas)| { let mut c = Canvas::new(w, h); f(&mut c); c };
-    let tag = |i: usize| { let t = TAGS[i]; let k = (780.0 / Canvas::text_w(&f.tag, t, 80.0)).min(1.0); let w = Canvas::text_w(&f.tag, t, 80.0) * k + 52.0; let mut c = Canvas::new(w as usize, 160); c.tag(&f.tag, t, w * 0.5, 94.0, 80.0 * k, white, i as u32 + 1); c };
+    let tag = |i: usize| {
+        let t = TAGS[i]; let k = (780.0 / Canvas::text_w(&f.tag, t, 80.0)).min(1.0); let w = Canvas::text_w(&f.tag, t, 80.0) * k + 52.0; let mut c = Canvas::new(w as usize, 160);
+        c.tag(&f.tag, t, w * 0.5, 94.0, 80.0 * k, white, i as u32 + 1); c
+    };
     // every picture is painted on its own, all at once
     let paint = |i: usize| match i { 0 => mural(f), 1..=6 => poster(f, i - 1), 7..=10 => stain(i - 7), 11 => frieze(f), 12..=20 => tag(i - 12), _ => sign(f, i - 21, SIGNS[i - 21]) };
     let pics: Vec<Canvas> = std::thread::scope(|s| { let hs: Vec<_> = (0..21 + SIGNS.len()).map(|i| s.spawn(move || paint(i))).collect(); hs.into_iter().map(|h| h.join().unwrap()).collect() });
     let bear = small(160, 256, &|c| stencil_bear(c, 80.0, 138.0, 66.0, white, false)); let king = small(160, 256, &|c| stencil_bear(c, 80.0, 150.0, 62.0, white, true));
     let label = small(256, 128, &|c| { c.fit(&f.sign, "DOCES", 128.0, 74.0, 72.0, 240.0, [22, 14, 8, 215]); c.fit(&f.sign, "FRÁGIL · 20 KG", 128.0, 110.0, 26.0, 240.0, [22, 14, 8, 215]); });
     let shield = small(320, 80, &|c| c.fit(&f.sign, "S.W.E.E.T.", 160.0, 60.0, 56.0, 310.0, white));
-    let splat = small(256, 256, &|c| { c.ellipse(128.0, 128.0, 68.0, 68.0, white); for i in 0..14 { let h = |k| hash(i, k, 77); let (a, d, r) = (h(0) * TAU, 52.0 + h(1) * 40.0, 12.0 + h(2) * 20.0); c.ellipse(128.0 + a.cos() * d, 128.0 + a.sin() * d, r, r, white); } });
+    let splat = small(256, 256, &|c| {
+        c.ellipse(128.0, 128.0, 68.0, 68.0, white);
+        for i in 0..14 { let h = |k| hash(i, k, 77); let (a, d, r) = (h(0) * TAU, 52.0 + h(1) * 40.0, 12.0 + h(2) * 20.0); c.ellipse(128.0 + a.cos() * d, 128.0 + a.sin() * d, r, r, white); }
+    });
     let blank = small(16, 16, &|c| c.rect(0.0, 0.0, 16.0, 16.0, white));
 
     let mut atlas = Canvas::new(size, size); let (mut sx, mut sy, mut row, gap) = (8usize, 8usize, 0usize, 8usize);
     let mut place = |c: &Canvas| -> Rect {
         if sx + c.w + gap > size { sx = gap; sy += row + gap; row = 0; }
-        atlas.blit(c, sx, sy); let s = size as f32; let at = |p: usize, d: f32| (p as f32 + d) / s; let r = Rect { u0: at(sx, 0.5), v0: at(sy, 0.5), u1: at(sx + c.w, -0.5), v1: at(sy + c.h, -0.5), aspect: c.w as f32 / c.h as f32 };
+        atlas.blit(c, sx, sy); let s = size as f32; let at = |p: usize, d: f32| (p as f32 + d) / s;
+        let r = Rect { u0: at(sx, 0.5), v0: at(sy, 0.5), u1: at(sx + c.w, -0.5), v1: at(sy + c.h, -0.5), aspect: c.w as f32 / c.h as f32 };
         sx += c.w + gap; row = row.max(c.h); r
     };
     // rows of about the same height: 512, 512, 256, then tags and signs

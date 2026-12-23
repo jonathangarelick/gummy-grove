@@ -137,7 +137,8 @@ fn window(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32, bars: bo
     if !near { return; }
     let cloth_ = rng.chance(0.5).then(|| (rng.pick(&PL), rng.r(0.3, 0.5)));
     if let (Some((c, part)), true) = (cloth_, matches!(kind, Pane::Sliding | Pane::Shutters)) {
-        let m = cloth(c).night(lit * 0.45); drape(k, m, o.x0 + 0.03, o.x0 + w * part, o.y0 + 0.05, o.y1 - 0.04, -dp + 0.012); if r.chance(0.5) { drape(k, m, o.x1 - w * part * 0.8, o.x1 - 0.03, o.y0 + 0.05, o.y1 - 0.04, -dp + 0.012); }
+        let m = cloth(c).night(lit * 0.45); drape(k, m, o.x0 + 0.03, o.x0 + w * part, o.y0 + 0.05, o.y1 - 0.04, -dp + 0.012);
+        if r.chance(0.5) { drape(k, m, o.x1 - w * part * 0.8, o.x1 - 0.03, o.y0 + 0.05, o.y1 - 0.04, -dp + 0.012); }
     }
     match kind {
         Pane::Sliding => {
@@ -150,32 +151,48 @@ fn window(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32, bars: bo
             // two louvred leaves on hinges: folded right back over the wall, or shut against the heat
             let (open, m) = (flaps(house, o) > 0.0, mat(L_SHUTTER, tone, 0.6, 0.0).tile(0.9)); rim(k, m.shade(0.85), o.x0, o.x1, o.y0, o.y1, 0.05, -dp + 0.05);
             for (hinge, dir, stuck) in [(o.x0, 1.0f32, false), (o.x1, -1.0, r.chance(0.2))] {
-                let a = if !open || stuck { 0.0 } else { r.r(2.95, 3.08) }; let l = w * 0.5 - 0.008; let old = k.push(Mat4::from_translation(v3(hinge, 0.0, if a > 0.0 { 0.028 } else { -0.03 })) * Mat4::from_rotation_y(-dir * a));
-                let ((xa, xb), (ya, yb), z, wood) = (if dir > 0.0 { (0.0, l) } else { (-l, 0.0) }, (o.y0 + 0.01, o.y1 - 0.01), if a > 0.0 { -0.016 } else { 0.016 }, mat(L_FLAT, tone, 0.6, 0.0).shade(0.92)); k.rect_xy(m, xa, xb, ya, yb, z); rim(k, wood, xa, xb, ya, yb, 0.055, z * 1.25);
-                if a > 0.0 { for y in [ya, yb] { k.quad(wood.shade(0.9), v3(xa, y, -z), v3(xb, y, -z), v3(xb, y, z * 1.25), v3(xa, y, z * 1.25)); } let x = dir * l; k.quad(wood.shade(0.9), v3(x, ya, -z), v3(x, ya, z * 1.25), v3(x, yb, z * 1.25), v3(x, yb, -z)); }
+                let a = if !open || stuck { 0.0 } else { r.r(2.95, 3.08) }; let l = w * 0.5 - 0.008;
+                let old = k.push(Mat4::from_translation(v3(hinge, 0.0, if a > 0.0 { 0.028 } else { -0.03 })) * Mat4::from_rotation_y(-dir * a));
+                let ((xa, xb), (ya, yb), z, wood) = (if dir > 0.0 { (0.0, l) } else { (-l, 0.0) }, (o.y0 + 0.01, o.y1 - 0.01), if a > 0.0 { -0.016 } else { 0.016 }, mat(L_FLAT, tone, 0.6, 0.0).shade(0.92));
+                k.rect_xy(m, xa, xb, ya, yb, z); rim(k, wood, xa, xb, ya, yb, 0.055, z * 1.25);
+                if a > 0.0 {
+                    for y in [ya, yb] { k.quad(wood.shade(0.9), v3(xa, y, -z), v3(xb, y, -z), v3(xb, y, z * 1.25), v3(xa, y, z * 1.25)); } let x = dir * l;
+                    k.quad(wood.shade(0.9), v3(x, ya, -z), v3(x, ya, z * 1.25), v3(x, yb, z * 1.25), v3(x, yb, -z));
+                }
                 k.pop(old);
             }
         }
         Pane::Tilting => {
             // small panes in an iron frame, all worked by one lever
-            let iron = mat(L_IRON, if white { 0xc9c6bc } else { tone }, 0.0, 0.0); let rows = (h / 0.27).round().max(2.0); let out = if r.chance(0.6) { r.r(0.025, 0.055) } else { 0.0 }; let glass = mat(L_FLAT, 0x93a5a6, 0.16, 0.0).night(lit * 0.7);
+            let iron = mat(L_IRON, if white { 0xc9c6bc } else { tone }, 0.0, 0.0); let rows = (h / 0.27).round().max(2.0); let out = if r.chance(0.6) { r.r(0.025, 0.055) } else { 0.0 };
+            let glass = mat(L_FLAT, 0x93a5a6, 0.16, 0.0).night(lit * 0.7);
             rim(k, iron, o.x0, o.x1, o.y0, o.y1, 0.04, -dp + 0.07); k.rect_xy(iron, cx - 0.018, cx + 0.018, o.y0, o.y1, -dp + 0.074);
             for n in 0..rows as i32 {
-                let (a, b) = (o.y0 + 0.04 + (h - 0.08) * n as f32 / rows, o.y0 + 0.04 + (h - 0.08) * (n + 1) as f32 / rows); if n > 0 { k.rect_xy(iron, o.x0 + 0.04, o.x1 - 0.04, a - 0.012, a + 0.012, -dp + 0.072); }
-                for (xa, xb) in [(o.x0 + 0.045, cx - 0.02), (cx + 0.02, o.x1 - 0.045)] { k.quad(glass, v3(xa, a + 0.015, -dp + 0.05 + out), v3(xb, a + 0.015, -dp + 0.05 + out), v3(xb, b - 0.015, -dp + 0.05 - out * 0.3), v3(xa, b - 0.015, -dp + 0.05 - out * 0.3)); }
+                let (a, b) = (o.y0 + 0.04 + (h - 0.08) * n as f32 / rows, o.y0 + 0.04 + (h - 0.08) * (n + 1) as f32 / rows);
+                if n > 0 { k.rect_xy(iron, o.x0 + 0.04, o.x1 - 0.04, a - 0.012, a + 0.012, -dp + 0.072); }
+                for (xa, xb) in [(o.x0 + 0.045, cx - 0.02), (cx + 0.02, o.x1 - 0.045)] {
+                    k.quad(glass, v3(xa, a + 0.015, -dp + 0.05 + out), v3(xb, a + 0.015, -dp + 0.05 + out), v3(xb, b - 0.015, -dp + 0.05 - out * 0.3), v3(xa, b - 0.015, -dp + 0.05 - out * 0.3));
+                }
             }
         }
         Pane::Blocks => {
             // breeze blocks: air, shade, and nobody looks in
             let m = CONC.shade(1.02); let (nx, ny) = ((w / 0.21).round().max(2.0), (h / 0.21).round().max(2.0)); let (sx, sy) = (w / nx, h / ny);
-            let strip = |k: &mut Kit, a: Vec3, b: Vec3, side: Vec3| { k.quad(m, a - side, b - side, b + side, a + side); for s in [-1.0, 1.0] { let (a, b) = (a + side * s, b + side * s); k.quad(m.shade(0.85), a, b, b - Vec3::Z * 0.1, a - Vec3::Z * 0.1); } };
+            let strip = |k: &mut Kit, a: Vec3, b: Vec3, side: Vec3| {
+                k.quad(m, a - side, b - side, b + side, a + side);
+                for s in [-1.0, 1.0] { let (a, b) = (a + side * s, b + side * s); k.quad(m.shade(0.85), a, b, b - Vec3::Z * 0.1, a - Vec3::Z * 0.1); }
+            };
             for n in 0..=nx as i32 { let x = o.x0 + n as f32 * sx; strip(k, v3(x, o.y0, -0.03), v3(x, o.y1, -0.03), v3(0.018, 0.0, 0.0)); }
             for n in 0..=ny as i32 { let y = o.y0 + n as f32 * sy; strip(k, v3(o.x0, y, -0.034), v3(o.x1, y, -0.034), v3(0.0, 0.018, 0.0)); }
-            for i in 0..(nx * ny) as i32 { let (a, b) = (i % nx as i32, i / nx as i32); let (x, y, s) = (o.x0 + (a as f32 + 0.5) * sx, o.y0 + (b as f32 + 0.5) * sy, if (a + b) % 2 == 0 { 0.5 } else { -0.5 });
-                let (d, e) = (v3(sx * s, sy * 0.5, 0.0), v3(-0.012 * s.signum(), 0.012, 0.0)); let c = v3(x, y, -0.05); k.quad(m.shade(0.95), c - d - e, c + d - e, c + d + e, c - d + e); }
+            for i in 0..(nx * ny) as i32 {
+                let (a, b) = (i % nx as i32, i / nx as i32); let s = if (a + b) % 2 == 0 { 0.5 } else { -0.5 }; let c = v3(o.x0 + (a as f32 + 0.5) * sx, o.y0 + (b as f32 + 0.5) * sy, -0.05);
+                let (d, e) = (v3(sx * s, sy * 0.5, 0.0), v3(-0.012 * s.signum(), 0.012, 0.0)); k.quad(m.shade(0.95), c - d - e, c + d - e, c + d + e, c - d + e);
+            }
         }
         Pane::Bricked => {}
-        Pane::Boarded => for n in 0..3 { k.bxr(CRATE.shade(r.r(0.6, 0.9)), w + 0.14, r.r(0.14, 0.2), 0.025, cx, o.y0 + h * (0.2 + n as f32 * 0.3) + r.r(-0.03, 0.03), 0.015 + n as f32 * 0.004, 0.0, 0.0, r.r(-0.09, 0.09)); },
+        Pane::Boarded => for n in 0..3 {
+            k.bxr(CRATE.shade(r.r(0.6, 0.9)), w + 0.14, r.r(0.14, 0.2), 0.025, cx, o.y0 + h * (0.2 + n as f32 * 0.3) + r.r(-0.03, 0.03), 0.015 + n as f32 * 0.004, 0.0, 0.0, r.r(-0.09, 0.09));
+        },
     }
     if bars && matches!(kind, Pane::Sliding | Pane::Tilting) || bars && kind == Pane::Shutters && flaps(house, o) > 0.0 {
         let n = (w / 0.15) as i32; for b in 1..n { let x = o.x0 + w * b as f32 / n as f32; k.rect_xy(BARS, x - 0.009, x + 0.009, o.y0, o.y1, -0.03); }
@@ -186,11 +203,19 @@ fn window(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32, bars: bo
 /// A front door, shut: panelled wood, ribbed iron, or an iron one with a barred light at the top.
 fn door(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32) {
     let (c, mut r) = (rng.pick(&DOORS), dice(house ^ 3, o)); let (w, cx) = (o.x1 - o.x0, (o.x0 + o.x1) * 0.5);
-    let leaf = |k: &mut Kit, m: Mat, y0: f32, y1: f32, uv: &dyn Fn(f32, f32) -> Vec2| { let p = [(o.x0, y0), (o.x1, y0), (o.x1, y1), (o.x0, y1)]; k.quad4(m, p.map(|(x, y)| v3(x, y, -dp)), p.map(|(x, y)| uv(x, y))); };
+    let leaf = |k: &mut Kit, m: Mat, y0: f32, y1: f32, uv: &dyn Fn(f32, f32) -> Vec2| {
+        let p = [(o.x0, y0), (o.x1, y0), (o.x1, y1), (o.x0, y1)]; k.quad4(m, p.map(|(x, y)| v3(x, y, -dp)), p.map(|(x, y)| uv(x, y)));
+    };
     let frame = match r.below(9) {
         0..=3 => { leaf(k, mat(L_DOOR, c, 0.0, 0.0).tile(1.0), o.y0, o.y1, &|x, y| v2((x - o.x0) / w, (y - o.y0) / (o.y1 - o.y0))); mat(L_WOOD, c, 0.0, 0.0).shade(1.2) }
-        4..=5 => { leaf(k, mat(L_SHUTTER, c, 0.0, 0.2).shade(1.25), o.y0, o.y1, &|x, y| v2(y, x)); k.rect_xy(mat(L_IRON, c, 0.0, 0.0), o.x0, o.x1, o.y0 + 0.92, o.y0 + 1.04, -dp + 0.012); mat(L_IRON, c, 0.0, 0.0).shade(0.85) }
-        6 => { leaf(k, mat(L_WOOD, c, 0.0, 0.0).shade(1.25), o.y0, o.y1, &|x, y| v2(y, x)); for y in [0.35, 1.65] { k.rect_xy(WOODP, o.x0 + 0.03, o.x1 - 0.03, o.y0 + y - 0.06, o.y0 + y + 0.06, -dp + 0.02); } WOODP }
+        4..=5 => {
+            leaf(k, mat(L_SHUTTER, c, 0.0, 0.2).shade(1.25), o.y0, o.y1, &|x, y| v2(y, x)); k.rect_xy(mat(L_IRON, c, 0.0, 0.0), o.x0, o.x1, o.y0 + 0.92, o.y0 + 1.04, -dp + 0.012);
+            mat(L_IRON, c, 0.0, 0.0).shade(0.85)
+        }
+        6 => {
+            leaf(k, mat(L_WOOD, c, 0.0, 0.0).shade(1.25), o.y0, o.y1, &|x, y| v2(y, x));
+            for y in [0.35, 1.65] { k.rect_xy(WOODP, o.x0 + 0.03, o.x1 - 0.03, o.y0 + y - 0.06, o.y0 + y + 0.06, -dp + 0.02); } WOODP
+        }
         _ => {
             let (iron, y) = (mat(L_IRON, c, 0.0, 0.0), o.y0 + 1.08); leaf(k, iron, o.y0, y, &v2); leaf(k, mat(L_FLAT, 0x8a9c9d, 0.18, 0.0).night(if r.chance(0.5) { 0.6 } else { 0.0 }), y, o.y1, &v2);
             rim(k, iron.shade(0.9), o.x0 + 0.06, o.x1 - 0.06, o.y0 + 0.12, y - 0.08, 0.045, -dp + 0.014); rim(k, iron, o.x0, o.x1, y, o.y1, 0.07, -dp + 0.02);
@@ -208,18 +233,32 @@ fn shop(k: &mut Kit, rng: &mut Rng, house: u32, o: &Opening, dp: f32) {
     for x in [o.x0 + 0.035, o.x1 - 0.035] { k.bx(BARS, 0.07, o.y1 - o.y0, 0.06, x, (o.y0 + o.y1) * 0.5, -dp + 0.03); }
     if low <= o.y0 { return; }
     let (z, tint) = (-1.05, r.pick(&PL)); let inside = |k: f32| mat(L_FLAT, tint, 0.9, 0.0).shade(k).glow(0.012).night(0.5); let c = |x: f32, y: f32, z: f32| v3(x, y, z);
-    k.rect_xy(inside(0.6), o.x0, o.x1, o.y0, o.y1, z); k.quad(SLAB.shade(0.7), c(o.x0, o.y0, -dp), c(o.x1, o.y0, -dp), c(o.x1, o.y0, z), c(o.x0, o.y0, z)); k.quad(inside(0.5), c(o.x0, o.y1, z), c(o.x1, o.y1, z), c(o.x1, o.y1, -dp), c(o.x0, o.y1, -dp));
+    k.rect_xy(inside(0.6), o.x0, o.x1, o.y0, o.y1, z); k.quad(SLAB.shade(0.7), c(o.x0, o.y0, -dp), c(o.x1, o.y0, -dp), c(o.x1, o.y0, z), c(o.x0, o.y0, z));
+    k.quad(inside(0.5), c(o.x0, o.y1, z), c(o.x1, o.y1, z), c(o.x1, o.y1, -dp), c(o.x0, o.y1, -dp));
     for x in [o.x0, o.x1] { k.quad(inside(0.5), c(x, o.y0, z), c(x, o.y0, -dp), c(x, o.y1, -dp), c(x, o.y1, z)); }
     for s in 0..4 {
         let (y, d) = (o.y0 + 0.55 + s as f32 * 0.42, 0.26); k.rect_xy(WOODP, o.x0, o.x1, y - 0.03, y, z + d); k.quad(WOODP, c(o.x0, y, z + d), c(o.x1, y, z + d), c(o.x1, y, z), c(o.x0, y, z));
         let mut x = o.x0 + 0.1; while x < o.x1 - 0.16 {
-            let (gw, gh) = (r.r(0.07, 0.15), r.r(0.12, 0.3)); let (m, f) = (mat(L_FLAT, r.pick(&SWEETS), 0.35, 0.0).glow(0.012).night(0.25), z + d - r.r(0.03, 0.08)); for _ in 0..1 + r.below(3) {
-                if x > o.x1 - 0.16 { break; } k.rect_xy(m, x, x + gw, y, y + gh, f); k.quad(m.shade(0.7), c(x + gw, y, f), c(x + gw, y, z), c(x + gw, y + gh, z), c(x + gw, y + gh, f)); k.quad(m, c(x, y + gh, f), c(x + gw, y + gh, f), c(x + gw, y + gh, z), c(x, y + gh, z)); x += gw + 0.015; }
+            let (gw, gh, f) = (r.r(0.07, 0.15), r.r(0.12, 0.3), z + d - r.r(0.03, 0.08)); let box_ = |hex: u32| mat(L_FLAT, hex, 0.35, 0.0).glow(0.012).night(0.25);
+            let (m, label) = (box_(r.pick(&SWEETS)), r.chance(0.6).then(|| box_(r.pick(&SWEETS))));
+            for _ in 0..1 + r.below(3) {
+                if x > o.x1 - 0.16 { break; }
+                k.rect_xy(m, x, x + gw, y, y + gh, f); if let Some(l) = label { k.rect_xy(l, x + 0.012, x + gw - 0.012, y + gh * 0.36, y + gh * 0.7, f + 0.004); }
+                k.quad(m.shade(0.7), c(x + gw, y, f), c(x + gw, y, z), c(x + gw, y + gh, z), c(x + gw, y + gh, f)); k.quad(m, c(x, y + gh, f), c(x + gw, y + gh, f), c(x + gw, y + gh, z), c(x, y + gh, z));
+                x += gw + 0.015;
+            }
             x += r.r(0.03, 0.14);
         }
     }
-    let (top, front) = (o.y0 + 0.92, -dp - 0.12); k.bx(if r.chance(0.5) { TILES.tint(r.pick(&PL)) } else { WOODP }, w * 0.86, 0.9, 0.34, cx, o.y0 + 0.45, front - 0.17).bx(SLAB.shade(1.1), w * 0.9, 0.05, 0.42, cx, top, front - 0.17);
-    if low > top + 0.5 { for n in 0..3 { let x = cx + (n as f32 - 1.0) * 0.21 + w * r.r(-0.03, 0.03); k.cyl(mat(L_FLAT, r.pick(&SWEETS), 0.12, 0.0).glow(0.012).night(0.2), 0.075, 0.07, c(x, top + 0.02, front - 0.2), c(x, top + 0.2, front - 0.2), 8, false).cyl(GREY, 0.055, 0.05, c(x, top + 0.2, front - 0.2), c(x, top + 0.235, front - 0.2), 8, true); } }
+    let (top, front) = (o.y0 + 0.92, -dp - 0.12);
+    k.bx(if r.chance(0.5) { TILES.tint(r.pick(&PL)) } else { WOODP }, w * 0.86, 0.9, 0.34, cx, o.y0 + 0.45, front - 0.17).bx(SLAB.shade(1.1), w * 0.9, 0.05, 0.42, cx, top, front - 0.17);
+    if low > top + 0.5 {
+        for n in 0..3 {    // jars on the counter
+            let x = cx + (n as f32 - 1.0) * 0.21 + w * r.r(-0.03, 0.03);
+            k.cyl(mat(L_FLAT, r.pick(&SWEETS), 0.12, 0.0).glow(0.012).night(0.2), 0.075, 0.07, c(x, top + 0.02, front - 0.2), c(x, top + 0.2, front - 0.2), 8, false);
+            k.cyl(GREY, 0.055, 0.05, c(x, top + 0.2, front - 0.2), c(x, top + 0.235, front - 0.2), 8, true);
+        }
+    }
 }
 const SWEETS: [u32; 8] = [0xd9463c, 0xf0b63a, 0x4aa86a, 0x3f86c4, 0xe37da8, 0xf1ead8, 0x8a62b8, 0xe87f35];
 
@@ -228,9 +267,13 @@ pub fn wall(k: &mut Kit, rng: &mut Rng, mt: Mat, band: Option<(Mat, f32)>, x0: f
     let mut own = Rng(st.house.wrapping_mul(31) ^ 0x3c); let mt = if mt.layer == L_BRICK { mt.tint(own.pick(&CLAY)) } else { mt };
     // how far up a point is, for the damp from below and the streaks from above
     let head = if st.roof { 0.96 } else { 0.74 };
-    let up = |x: f32, y: f32| match st.ground { Some((a, b)) => { let g = a + (b - a) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0); (y - g) / (y1 - g).max(0.6) * head } None => 0.3 + (y - y0) / (y1 - y0) * (head - 0.3) };
+    let up = |x: f32, y: f32| match st.ground {
+        Some((a, b)) => { let g = a + (b - a) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0); (y - g) / (y1 - g).max(0.6) * head }
+        None => 0.3 + (y - y0) / (y1 - y0) * (head - 0.3),
+    };
     let skin = |k: &mut Kit, m: Mat, p: [Vec3; 4], flat: bool| k.quad4c(m, p, p.map(|v| if flat { v2(v.x, v.y - v.z) } else { v2(v.x - v.z, v.y) }), p.map(|v| m.up(up(v.x, v.y)).color));
-    let (mut xs, mut ys, wide) = (vec![x0, x1], vec![y0, y1], 0.2); let posts = [st.pillar.0.then_some(x0 + wide), st.pillar.1.then_some(x1 - wide)].map(|p| p.filter(|x| !ops.iter().any(|o| o.x0 < x + 0.02 && o.x1 > x - 0.02)));
+    let (mut xs, mut ys, wide) = (vec![x0, x1], vec![y0, y1], 0.2);
+    let posts = [st.pillar.0.then_some(x0 + wide), st.pillar.1.then_some(x1 - wide)].map(|p| p.filter(|x| !ops.iter().any(|o| o.x0 < x + 0.02 && o.x1 > x - 0.02)));
     for o in ops { xs.push(o.x0); xs.push(o.x1); ys.push(o.y0); ys.push(o.y1); }
     xs.extend(posts.iter().flatten()); if let Some((_, by)) = band { if by > y0 && by < y1 { ys.push(by); } }
     xs.sort_by(|a, b| a.total_cmp(b)); ys.sort_by(|a, b| a.total_cmp(b));
