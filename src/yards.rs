@@ -813,7 +813,7 @@ fn washing(s: &mut Site, a: Vec3, b: Vec3, posts: bool) {
         let kind = s.rng.below(7); let c = s.sweet(); let m = cloth(c); let gust = wind * s.rng.r(0.35, 1.0);
         let (w, h) = match kind { 0..=2 => (0.46, 0.6), 3 => (0.4, 0.5), 4 | 5 => (s.rng.r(0.6, 1.3), s.rng.r(0.8, 1.15)), _ => (0.42, 0.24) }; let w = w.min(l - x - 0.1);
         // a cloth hanging from u0..u1 along the line, from `y0` down to `y1`
-        let mut hang = |k: &mut Kit, m: Mat, u0: f32, u1: f32, y0: f32, y1: f32| {
+        let hang = |k: &mut Kit, m: Mat, u0: f32, u1: f32, y0: f32, y1: f32| {
             let p = |u: f32, y: f32| at(x + u) - Vec3::Y * y + gust * y * (0.45 + 0.5 * y); let n = if y1 - y0 > 0.4 { 2 } else { 1 };
             for i in 0..n { let (e, f) = (y0 + (y1 - y0) * i as f32 / n as f32, y0 + (y1 - y0) * (i + 1) as f32 / n as f32); k.quad(m, p(u0, f), p(u1, f), p(u1, e), p(u0, e)); }
         };
