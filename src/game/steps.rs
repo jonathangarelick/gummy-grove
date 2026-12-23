@@ -179,14 +179,18 @@ impl Game {
     }
 
     // ───────────────────────── one place after another ─────────────────────────
+    /// Can you look down on the whole row and on the one with the list from where you stand?
+    fn overlook(&self) -> bool {
+        let (Some(p), eye) = (self.run.as_ref().and_then(|r| r.plan?.parade), self.cam_pos) else { return false };
+        self.player.on_ground && [p.row[0], p.row[1], p.chief].iter().all(|&at| { let q = self.place(at, false); eye.y > q.y + 4.0 && q.distance(eye) < 45.0 && self.world.seg_blocked(eye, q + Vec3::Y * 1.2) < 0.0 })
+    }
     pub(super) fn update_steps(&mut self, dt: f32) {
-        self.gossip(dt); self.roll_call(dt); self.lead(dt);
+        self.gossip(dt); self.roll_call(dt); self.lead(dt); let view = self.step().is_some_and(|s| s.roof) && self.overlook();
         let (pp, left) = (self.player.pos, self.bears.iter().any(|b| b.rank > 0)); let awake = self.bears.iter().filter(|b| b.awake).count();
         let Some(run) = self.run.as_mut() else { return }; let Some(plan) = run.plan else { return };
         if let Some(i) = plan.steps.iter().position(|s| s.act == Do::Roll) { if run.step < i && (run.alarm || !left) { run.step = i; } } // no point in sneaking up on them now
         let (s, g) = (&plan.steps[run.step], run.goals[run.step]);
-        let mut near = (pp.x - g.x).hypot(pp.z - g.z) < s.r && (pp.y - g.y).abs() < 1.6 && self.player.on_ground;
-        if let Some(p) = run.goals.get(run.step + 1).filter(|p| s.roof && self.player.on_ground && pp.y > p.y + 2.4 && pp.distance(**p) < 34.0) { near |= self.world.seg_blocked(self.cam_pos, *p + Vec3::Y * 1.2) < 0.0; } // any roof with a view will do
+        let near = view || (pp.x - g.x).hypot(pp.z - g.z) < s.r && (pp.y - g.y).abs() < 1.6 && self.player.on_ground; // any roof with a view will do
         if s.act == Do::Flee {
             run.spawn_t -= dt;
             if run.spawn_t <= 0.0 && awake < plan.chase.0 && run.spawned < plan.chase.1 { run.spawn_t = if run.spawned < 3 { 0.1 } else { rr(1.0, 2.2) }; run.spawned += 1; let k = weighted(plan.chase.2); self.spawn_bear(k, None, false); return; }

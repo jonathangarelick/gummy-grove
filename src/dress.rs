@@ -630,6 +630,8 @@ impl Dress<'_> {
         let fr = &self.t.fronts[f]; let g = fr.ground((x0 + x1) * 0.5); let p = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)].map(|(x, z)| { let p = fr.at(x, 0.0, z); v2(p.x, p.z) });
         self.solid(Solid::quad(p, g - 0.6, g + h, 0.0, true));
     }
+    /// The same for a thing that is mostly gaps: it stops people, but not a look or a jellybean.
+    fn frail(&mut self, f: usize, x0: f32, x1: f32, z0: f32, z1: f32, h: f32) { self.block(f, x0, x1, z0, z1, h); if let Some(s) = self.solids.last_mut() { s.open = true; } }
     /// Draw in the frame of a wall, from the point (x, y, z) of it.
     fn on(&mut self, f: usize, x: f32, y: f32, z: f32, turn: f32, draw: impl FnOnce(&mut Kit)) {
         let old = self.k.push(self.t.fronts[f].xf * Mat4::from_translation(v3(x, y, z)) * Mat4::from_rotation_y(turn)); draw(self.k); self.k.pop(old);
@@ -1056,7 +1058,7 @@ impl Dress<'_> {
             self.on(f, x, g, 0.44, rng.r(-0.06, 0.06), |k| table(k, rng, hue)); self.block(f, x - 0.37, x + 0.37, 0.07, 0.81, 0.75);
             for s in [-1.0, 1.0] {
                 let (z, t) = (0.42 + rng.r(-0.06, 0.08), s * -PI * 0.5 + rng.r(-0.25, 0.25)); self.on(f, x + s * 0.7, g, z, t, |k| chair(k, hue));
-                for (a, b, h) in [(0.48, 0.92, 0.46), (0.9, 1.0, 0.86)] { self.block(f, (x + s * a).min(x + s * b), (x + s * a).max(x + s * b), z - 0.22, z + 0.22, h); }
+                for (a, b, h) in [(0.48, 0.92, 0.46), (0.9, 1.0, 0.86)] { self.frail(f, (x + s * a).min(x + s * b), (x + s * a).max(x + s * b), z - 0.22, z + 0.22, h); }
             }
         }
     }
@@ -1130,7 +1132,7 @@ impl Dress<'_> {
                 }
                 else if what < 0.7 && self.room(f, x, 0.5, 0.56, 0.9) && self.put(f, x, y, 0.54, 0.9) {
                     let c = rng.pick(&PLASTIC); let t = rng.r(-0.3, 0.3); self.on(f, x, y, 0.32, t, |k| chair(k, c));
-                    for (a, b, h) in [(0.1, 0.54, 0.46), (0.02, 0.12, 0.86)] { self.block(f, x - 0.22, x + 0.22, a, b, h); }
+                    for (a, b, h) in [(0.1, 0.54, 0.46), (0.02, 0.12, 0.86)] { self.frail(f, x - 0.22, x + 0.22, a, b, h); }
                 }
                 else if what > 0.85 && self.room(f, x, 0.44, 0.44, 0.6) && self.put(f, x, y, 0.44, 0.6) {
                     let n = 1 + rng.below(3); self.on(f, x, y, 0.22, rng.r(-0.15, 0.15), |k| for i in 0..n { pops(k, &mut rng, i as f32 * 0.28, false); });
@@ -1143,7 +1145,7 @@ impl Dress<'_> {
             for f in l {
                 let fr = &self.t.fronts[f]; let (x, g) = ((fr.x0 + fr.x1) * 0.5, fr.g0);
                 if !fr.street || fr.g0 != fr.g1 || !self.room(f, x, 1.7, 0.42, 1.0) || !self.put(f, x, g, 1.74, 0.9) { continue; } let c = rng.pick(&SWEETS);
-                self.on(f, x, g, 0.24, 0.0, |k| bicycle(k, c)); self.block(f, x - 0.85, x + 0.85, 0.04, 0.4, 0.95); break;
+                self.on(f, x, g, 0.24, 0.0, |k| bicycle(k, c)); self.frail(f, x - 0.85, x + 0.85, 0.04, 0.4, 0.95); break;
             }
         }
     }

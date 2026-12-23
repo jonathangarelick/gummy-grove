@@ -2,7 +2,7 @@
 use crate::house::*;
 use crate::mesh::{mat, Kit, Mat, Vertex};
 use crate::tex::*;
-use crate::town::{Front, Kind, Town, D4, N};
+use crate::town::{Front, Kind, Town, D4, N, PITCH};
 use crate::world::{Lamp, Rng, Solid};
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashSet;
@@ -91,6 +91,8 @@ impl Site<'_> {
     fn round(&mut self, x: f32, z: f32, r: f32, y0: f32, y1: f32, top: bool) {
         let q = self.k.base.transform_point3(v3(x, 0.0, z)); let y0 = if y0 > 0.0 { y0 } else { -0.06 }; self.solid(Solid::disc(q.x, q.z, r, q.y + y0, q.y + y1, top));
     }
+    /// What was made solid last is mostly gaps: it stops people, but not a look or a jellybean.
+    fn gaps(&mut self) { if let Some(s) = self.solids.last_mut() { s.open = true; } }
     fn sweet(&mut self) -> u32 { self.rng.pick(&SWEET) }
     /// Stand something against the walls of a place wherever it fits best, or leave it out.
     fn set(&mut self, t: &mut Top, sides: usize, w: f32, d: f32, tall: bool, f: impl FnOnce(&mut Self)) {
@@ -482,6 +484,9 @@ const BOARD: Mat = mat(L_WOOD, 0xc9a06a, 0.0, 0.0);
 /// There is hardly a roof you cannot get onto, so all of it is solid. The ones behind, with no alley beside them, have little more than what one sees from afar.
 fn furnish(s: &mut Site, top: &mut Top, n: usize, walls: &[usize]) {
     let seed = s.t.lots[n].seed; s.rng = Rng(seed ^ 0x5a1e); let (area, fine) = (top.w * top.d, top.near);
+    if top.o.1 == PITCH[3] + 1 && top.o.0 + top.w > PITCH[0] && top.o.0 <= PITCH[2] { // the best seats in town: nothing stands between them and the match
+        let c = plastic(s.sweet()); for _ in 0..2 { s.set(top, 4, 0.5, 0.5, false, |s| seat(s, c)); } return;
+    }
     let tanks = if s.rng.chance(if fine { 0.15 } else { 0.4 }) { 0 } else if area >= 4 && s.rng.chance(0.2) { 2 } else { 1 };
     for _ in 0..tanks {
         let r = s.rng.r(0.64, 0.8); let h = if s.rng.chance(0.3) { s.rng.r(0.8, 1.4) } else { s.rng.r(0.16, 0.42) };
@@ -536,7 +541,7 @@ fn rim(s: &mut Site, top: &mut Top, walls: &[usize]) {
             }
         });
     }
-    if h > 0.3 { for (.., a, b) in runs { s.solid(Solid::quad([a[0], a[1], b[1], b[0]], top.y - 0.06, top.y + h, 0.0, true)); } }
+    if h > 0.3 { for (.., a, b) in runs { s.solid(Solid::quad([a[0], a[1], b[1], b[0]], top.y - 0.06, top.y + h, 0.0, true)); if style == 2 { s.gaps(); } } }
 }
 /// The floor that will be built one day: columns with the iron still sticking out, and brick walls that stop halfway.
 fn next_floor(s: &mut Site, top: &mut Top, walls: &[usize], fine: bool) {
@@ -640,7 +645,7 @@ fn chair(k: &mut Kit, m: Mat) {
         k.cyl(m, 0.02, 0.02, v3(x * 0.215, 0.43, 0.17), v3(x * 0.235, 0.64, 0.17), 3, false);
     }
 }
-fn seat(s: &mut Site, m: Mat) { chair(s.k, m); s.block(0.0, 0.0, 0.44, 0.44, 0.0, 0.44, true); }
+fn seat(s: &mut Site, m: Mat) { chair(s.k, m); s.block(0.0, 0.0, 0.44, 0.44, 0.0, 0.44, true); s.gaps(); }
 fn table(k: &mut Kit, m: Mat) {
     k.bx(m, 0.74, 0.05, 0.74, 0.0, 0.715, 0.0); for (x, z) in [(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)] { k.cyl(m, 0.026, 0.026, v3(x * 1.08, 0.0, z * 1.08), v3(x, 0.69, z), 4, false); }
 }
@@ -1529,11 +1534,11 @@ fn room(s: &mut Site, t: &mut Top, n: usize) {
             s.set(t, we, 1.9, 1.0, false, |s| {
                 s.k.cyl(GREY, 0.03, 0.03, v3(-0.1, 0.0, -0.25), v3(-0.1, 1.25, -0.25), 6, false).cyl(GREY, 0.025, 0.025, v3(-0.1, 1.2, -0.25), v3(-0.1, 1.2, 0.1), 5, false);
                 turn(s.k, GREY, v3(-0.1, 0.0, -0.25), &[(0.28, 0.0), (0.0, 0.05)], 8); s.frame(Mat4::from_translation(v3(0.05, 0.42, 0.12)) * Mat4::from_rotation_z(0.06), |s| bicycle(s, 0xf08ab6));
-                s.block(0.0, 0.0, 1.7, 0.6, 0.0, 1.4, false);
+                s.block(0.0, 0.0, 1.7, 0.6, 0.0, 1.4, false); s.gaps();
             });
             for (side, c) in [(ea, 0x4c9fdd), (ea + we, 0x7dcfa6), (so + ea, 0xf6cd45)] {
                 s.set(t, side, 1.75, 0.42, false, |s| {
-                    s.frame(Mat4::from_translation(v3(0.0, 0.0, 0.02)) * Mat4::from_rotation_x(-0.13), |s| bicycle(s, c)); s.block(0.0, 0.0, 1.6, 0.3, 0.0, 0.85, false);
+                    s.frame(Mat4::from_translation(v3(0.0, 0.0, 0.02)) * Mat4::from_rotation_x(-0.13), |s| bicycle(s, c)); s.block(0.0, 0.0, 1.6, 0.3, 0.0, 0.85, false); s.gaps();
                 });
             }
             s.set(t, so + ea, 0.8, 0.8, true, |s| {
