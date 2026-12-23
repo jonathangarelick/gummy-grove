@@ -2148,6 +2148,7 @@ fn climbers(s: &mut Site) {
     order.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (_, id) in order {
         let f = &mut s.t.fronts[id]; let p = f.at((f.x0 + f.x1) * 0.5, 0.0, 0.0); let p = v2(p.x, p.z); if put.iter().any(|q| q.distance(p) < 6.5) { continue; }
+        if f.cell.1 == PITCH[3] as i32 && D4[f.side].1 < 0 && (PITCH[0]..=PITCH[2]).contains(&(f.cell.0 as usize)) { continue; } // no hedge in front of the best seats
         let (xf, y1, g) = (f.xf, f.y1, f.g0.max(f.g1));
         if f.top && n < 70 {
             // each strand stops short of whatever window or sign is under it
