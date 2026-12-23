@@ -446,7 +446,7 @@ impl Renderer {
         }
         // ── 6. sprites ──
         if !f.sprites.is_empty() {
-            let enc = cb.new_render_command_encoder(pass(&[(&t.hdr, None)], Some((&t.depth, None, false))));
+            let enc = cb.new_render_command_encoder(pass(&[(&t.hdr, None)], Some((&t.depth, None, true))));
             enc.set_render_pipeline_state(&self.p_sprite); enc.set_depth_stencil_state(&self.ds_read); enc.set_cull_mode(MTLCullMode::None);
             enc.set_vertex_buffer(0, Some(&self.arena), g_off); enc.set_vertex_buffer(1, Some(&self.arena), sp_off); enc.set_fragment_texture(0, Some(&t.lin));
             enc.draw_primitives_instanced(tri, 0, 6, f.sprites.len() as u64); enc.end_encoding();
