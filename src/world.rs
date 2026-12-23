@@ -285,6 +285,8 @@ impl World {
         self.static_lamps.push(Lamp::new(v3(0.0, sy + 6.6, 0.0)));
     }
 
+    /// Take note of solids that were added by hand.
+    pub fn regrid(&mut self) { self.grid = Grid::build(&self.solids); }
     /// Street furniture for one mission, from a seed.
     pub fn build_arena(&mut self, at: &Atlas, seed: u32, layout: &[(&str, u32)]) {
         self.solids.truncate(self.fixed);
