@@ -237,7 +237,7 @@ fragment DFrag d_fs(DOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     float4 t = atlas.sample(sLin, in.uv) * in.color.a;
     // pictures wear with the wall they are on: chips and thin places lie still in the world
     float3 p = worldPos(in.pos.xy * G.res.zw, in.pos.z, G); float2 q = float2(p.x + p.z, p.y), dx = dfdx(q), dy = dfdy(q);
-    if (abs(in.nrm.y) < 0.5) { float4 n = texN.sample(sRep, q * 0.31, WEAR, gradient2d(dx * 0.31, dy * 0.31)), m = texN.sample(sRep, q * 1.3, WEAR, gradient2d(dx * 1.3, dy * 1.3)); float s = n.y * 0.5 + m.z * 0.3 + m.w * 0.2; t *= (1.0 - 0.9 * smoothstep(0.74, 0.76, s)) * (0.88 + 0.12 * m.y); t.rgb *= 0.86 + 0.14 * n.z; }
+    if (abs(in.nrm.y) < 0.5) { float4 n = texN.sample(sRep, q * 0.31, WEAR, gradient2d(dx * 0.31, dy * 0.31)), m = texN.sample(sRep, q * 1.3, WEAR, gradient2d(dx * 1.3, dy * 1.3)); float s = n.y * 0.34 + m.z * 0.36 + m.w * 0.3; t *= (1.0 - 0.85 * smoothstep(0.78, 0.8, s)) * (0.88 + 0.12 * m.y); t.rgb *= 0.86 + 0.14 * n.z; }
     DFrag o; o.albedo = float4(t.rgb * in.color.rgb, t.a); o.normal = float4(normalize(in.nrm), t.a); return o;
 }
 

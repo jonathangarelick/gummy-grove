@@ -420,7 +420,12 @@ impl Town {
             for side in 0..4 {
                 let mut run = 0.0;
                 let edge = Self::edges(l, side); let last = edge.len() - 1;
-                for (e, (i, j, a, b)) in edge.into_iter().enumerate() {
+                // where the ground takes a step from one stretch of wall to the next, the damp on them meets halfway
+                let damp = |e: usize, g: f32, right: bool| {
+                    let next = edge.get(e).map_or(vec![], |c| self.air(c.0, c.1, side)); let near = next.iter().map(|a| if right { a.0 } else { a.1 }).filter(|h| (h - g).abs() < 1.6);
+                    near.min_by(|a, b| (a - g).abs().total_cmp(&(b - g).abs())).map_or(g, |h| (g + h) * 0.5)
+                };
+                for (e, &(i, j, a, b)) in edge.iter().enumerate() {
                     let (a, b) = (self.lean(l, &s.off, a.0, a.1), self.lean(l, &s.off, b.0, b.1)); let (len, xf) = along(a, b, run); let (x0, x1) = (run, run + len); run += len;
                     let pillar = if wall_m.layer == L_BRICK { (e % 2 == 0, e == last) } else { (false, false) };
                     let old = k.push(xf); let mut seen: Vec<(f32, f32)> = Vec::new();
@@ -448,7 +453,7 @@ impl Town {
                             ops.push(Opening { x0: x - w / 2.0, x1: x + w / 2.0, y0: sill + 0.95, y1: sill + 0.95 + h, kind: Op::Window });
                         }
                         let near = street || self.near(i, j);
-                        wall(k, rng, wall_m, if street && n <= 1 { skirt.map(|m| (m, hi + 0.95)) } else { None }, x0, x1, y0 - if y0 <= lo { 0.25 } else { 0.0 }, y1, &ops, bars && near, near, Stand { ground: (y0 <= hi).then_some((gl, gr)), roof: n == top && y1 >= s.y1, house: li as u32, pillar });
+                        wall(k, rng, wall_m, if street && n <= 1 { skirt.map(|m| (m, hi + 0.95)) } else { None }, x0, x1, y0 - if y0 <= lo { 0.25 } else { 0.0 }, y1, &ops, bars && near, near, Stand { ground: (damp(e.wrapping_sub(1), gl, false), damp(e + 1, gr, true)), roof: n == top && y1 >= s.y1, house: li as u32, pillar });
                         fronts.push(Front { xf, x0, x1, y0: y0.max(lo), y1, g0: gl, g1: gr, cell: (i as i32 + D4[side].0, j as i32 + D4[side].1), open: walk, street, side, lot: li, storey: n, top: n == top, busy: ops.iter().map(|o| { let s = 0.12 + flaps(li as u32, o); [o.x0 - s, o.x1 + s, o.y0 - 0.1, o.y1 + 0.12] }).collect(), doors: ops.iter().filter(|o| matches!(o.kind, Op::Door | Op::Shop)).copied().collect() });
                     }
                     // the parts nobody should ever see, closed off all the same
@@ -482,12 +487,12 @@ impl Town {
                 if Some(n) == first && !door { door = true; holes.push(Opening { x0: mid - 0.75, x1: mid + 0.75, y0: y, y1: y + 2.2, kind: Op::Hole }); }
                 else if outside && g.0.max(g.1) < y + 0.5 { holes.push(Opening { x0: mid - 0.8, x1: mid + 0.8, y0: y + 1.0, y1: y + 2.05, kind: Op::Hole }); }
                 let old = k.push(xf);
-                if outside { wall(k, &mut rng, out, None, x0, x1, g.0.min(g.1).min(y) - 0.25, y + ROOM_H, &holes, false, true, Stand { ground: Some((g.0, g.1)), ..Default::default() }); }
+                if outside { wall(k, &mut rng, out, None, x0, x1, g.0.min(g.1).min(y) - 0.25, y + ROOM_H, &holes, false, true, Stand { ground: (g.0, g.1), ..Default::default() }); }
                 k.pop(old);
                 // the same wall from inside, and the solid pieces round its holes
                 let t = 0.2; let (_, back) = along(b, a, 0.0); let old = k.push(back * Mat4::from_translation(v3(0.0, 0.0, t)));
                 let flip: Vec<Opening> = holes.iter().map(|o| Opening { x0: x1 - o.x1, x1: x1 - o.x0, kind: Op::Gap, ..*o }).collect();
-                wall(k, &mut rng, inn, None, -0.04, len + 0.04, y, y + ROOM_H, &flip, false, true, Stand { ground: Some((y, y)), ..Default::default() }); k.pop(old);
+                wall(k, &mut rng, inn, None, -0.04, len + 0.04, y, y + ROOM_H, &flip, false, true, Stand { ground: (y, y), ..Default::default() }); k.pop(old);
                 let d = (b - a) / len; let inw = v2(d.y, -d.x) * t; let at = |x: f32| a + d * (x - x0);
                 let mut part = |xa: f32, xb: f32, ya: f32, yb: f32| { if xb - xa > 0.01 && yb - ya > 0.01 { let (p, q) = (at(xa), at(xb)); solids.push(Solid::quad([q, p, p + inw, q + inw], ya, yb, 0.0, true)); } };
                 let mut x = x0; for o in &holes { part(x, o.x0, y - 1.0, y + ROOM_H); part(o.x0, o.x1, y - 1.0, o.y0); part(o.x0, o.x1, o.y1, y + ROOM_H); x = o.x1; } part(x, x1, y - 1.0, y + ROOM_H);

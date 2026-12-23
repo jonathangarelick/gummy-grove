@@ -102,10 +102,10 @@ pub fn decal(dk: &mut Kit, r: Rect, cx: f32, cy: f32, z: f32, w: f32, h: f32, ti
 pub enum Op { Window, Door, Shop, Hole, Gap }
 #[derive(Clone, Copy)]
 pub struct Opening { pub x0: f32, pub x1: f32, pub y0: f32, pub y1: f32, pub kind: Op }
-/// How a wall stands: the ground at its left and right end if it reaches down that far, whether the roof is right on top of it, which house it belongs to,
+/// How a wall stands: how high the ground is at its left and right end, whether the roof is right on top of it, which house it belongs to,
 /// and whether the concrete frame of the house shows at its left and right end.
 #[derive(Clone, Copy, Default)]
-pub struct Stand { pub ground: Option<(f32, f32)>, pub roof: bool, pub house: u32, pub pillar: (bool, bool) }
+pub struct Stand { pub ground: (f32, f32), pub roof: bool, pub house: u32, pub pillar: (bool, bool) }
 
 /// What people put in a hole to look out of.
 #[derive(Clone, Copy, PartialEq)]
@@ -265,12 +265,9 @@ const SWEETS: [u32; 8] = [0xd9463c, 0xf0b63a, 0x4aa86a, 0x3f86c4, 0xe37da8, 0xf1
 /// A wall in the local XY plane facing +Z with openings cut into it, all recessed. Far from any street the frames are left out.
 pub fn wall(k: &mut Kit, rng: &mut Rng, mt: Mat, band: Option<(Mat, f32)>, x0: f32, x1: f32, y0: f32, y1: f32, ops: &[Opening], bars: bool, near: bool, st: Stand) {
     let mut own = Rng(st.house.wrapping_mul(31) ^ 0x3c); let mt = if mt.layer == L_BRICK { mt.tint(own.pick(&CLAY)) } else { mt };
-    // how far up a point is, for the damp from below and the streaks from above
-    let head = if st.roof { 0.96 } else { 0.74 };
-    let up = |x: f32, y: f32| match st.ground {
-        Some((a, b)) => { let g = a + (b - a) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0); (y - g) / (y1 - g).max(0.6) * head }
-        None => 0.3 + (y - y0) / (y1 - y0) * (head - 0.3),
-    };
+    // how far up a point is, for the damp from below and the streaks from above: 0 at the ground, and well clear of it on the floors higher up
+    let (head, (ga, gb)) = (if st.roof { 0.96 } else { 0.74 }, st.ground);
+    let up = |x: f32, y: f32| { let g = ga + (gb - ga) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0); let v = ((y0 - g) / (y1 - g).max(0.6) * head).min(0.3); v + (y - y0) / (y1 - y0) * (head - v) };
     let skin = |k: &mut Kit, m: Mat, p: [Vec3; 4], flat: bool| k.quad4c(m, p, p.map(|v| if flat { v2(v.x, v.y - v.z) } else { v2(v.x - v.z, v.y) }), p.map(|v| m.up(up(v.x, v.y)).color));
     let (mut xs, mut ys, wide) = (vec![x0, x1], vec![y0, y1], 0.2);
     let posts = [st.pillar.0.then_some(x0 + wide), st.pillar.1.then_some(x1 - wide)].map(|p| p.filter(|x| !ops.iter().any(|o| o.x0 < x + 0.02 && o.x1 > x - 0.02)));
