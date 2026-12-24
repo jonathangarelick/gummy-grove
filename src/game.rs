@@ -149,6 +149,8 @@ impl Bear {
         let (c, sn) = (self.yaw.cos(), self.yaw.sin());
         v3(self.pos.x + (lx * c + lz * sn) * self.s, self.pos.y + (self.gy + ly) * self.s, self.pos.z + (-lx * sn + lz * c) * self.s)
     }
+    /// The riot shield on his left paw: a plate 1 wide and 1.35 tall around the middle of this frame, its front towards +Z.
+    fn shield_xf(&self) -> Mat4 { self.pose().hand_xf(false) * Mat4::from_translation(guns::SHIELD_OFFSET) }
     fn muzzle(&self, local: Vec3) -> Vec3 { (self.pose().hand_xf(true) * Mat4::from_translation(guns::PAW_OFFSET)).transform_point3(local) }
 }
 #[derive(Clone, Copy)]
@@ -385,18 +387,17 @@ impl Game {
             if !dead {
                 for j in 0..self.bears.len() {
                     let b = self.bears[j];
-                    let (fx, fz, boom) = (b.yaw.sin(), b.yaw.cos(), s.boom.is_some());
-                    if b.head { if let Some(h) = seg_sphere(s.prev, end, b.zone(0.0, 1.6, 0.02), 0.44 * b.s + 0.1) { s.pos = h; if !boom { self.hit_bear(j, Zone::Head, s.dmg, s.vel, h, Src::Shot); } dead = true; break; } }
-                    if b.t.shield {
-                        let vl = s.vel.x.hypot(s.vel.z).max(1e-4);
-                        if (s.vel.x * fx + s.vel.z * fz) / vl < -0.3 {
-                            if let Some(h) = seg_sphere(s.prev, end, b.zone(0.12, 0.95, 0.5), 0.7 * b.s) {
-                                s.pos = h;
-                                if !boom { self.spark(h, 0xffffff, 6, 5.0, 0.04, 0.2, 4.0); let sp = self.audio.sp(h.x, h.z); self.audio.clang(sp); self.bears[j].jv += 2.0; }
-                                dead = true; break;
-                            }
+                    let boom = s.boom.is_some();
+                    if b.t.shield { // whatever is on its way through the plate from the front ends there, and can hit nothing else of him before
+                        let to = b.shield_xf().inverse(); let (u, v) = (to.transform_point3(s.prev), to.transform_point3(end)); let t = u.z / (u.z - v.z).max(1e-6); let at = u.lerp(v, t).abs();
+                        if u.z > 0.0 && v.z < u.z && at.x < 0.5 && at.y < 0.675 {
+                            if t > 1.0 { continue; }
+                            let h = s.prev.lerp(end, t); s.pos = h;
+                            if !boom { self.spark(h, 0xffffff, 6, 5.0, 0.04, 0.2, 4.0); let sp = self.audio.sp(h.x, h.z); self.audio.clang(sp); self.bears[j].jv += 2.0; }
+                            dead = true; break;
                         }
                     }
+                    if b.head { if let Some(h) = seg_sphere(s.prev, end, b.zone(0.0, 1.6, 0.02), 0.44 * b.s + 0.1) { s.pos = h; if !boom { self.hit_bear(j, Zone::Head, s.dmg, s.vel, h, Src::Shot); } dead = true; break; } }
                     if b.armed && b.arm_hp < 99.0 { if let Some(h) = seg_sphere(s.prev, end, b.zone(-0.5, 1.18, 0.5), 0.24 * b.s + 0.08) { s.pos = h; if !boom { self.hit_bear(j, Zone::Arm, s.dmg, s.vel, h, Src::Shot); } dead = true; break; } }
                     if let Some(h) = seg_sphere(s.prev, end, b.zone(0.0, 0.82, 0.0), 0.68 * b.s + 0.1) { s.pos = h; if !boom { self.hit_bear(j, Zone::Body, s.dmg, s.vel, h, Src::Shot); } dead = true; break; }
                 }
@@ -1253,7 +1254,7 @@ impl Game {
             if let (Some(w), true) = (gid.warhead, b.warhead) { self.draws.push(Draw { mesh: w, inst: Inst::new(hand) }); }
             if let Some(br) = gid.barrels { self.draws.push(Draw { mesh: br, inst: Inst::new(hand * Mat4::from_rotation_z(b.spin)) }); }
         }
-        if b.t.shield { self.draws.push(Draw { mesh: self.ids.shield, inst: Inst::new(pose.hand_xf(false) * Mat4::from_translation(guns::SHIELD_OFFSET)) }); }
+        if b.t.shield { self.draws.push(Draw { mesh: self.ids.shield, inst: Inst::new(b.shield_xf()) }); }
         if b.kind == Kind::Sarge { self.draws.push(Draw { mesh: self.ids.board, inst: Inst::new(pose.hand_xf(false) * guns::board_grip()) }); }
         if b.elite { let m = Mat4::from_translation(v3(b.pos.x, b.pos.y + (2.75 + (self.clock * 3.0).sin() * 0.1) * s, b.pos.z)) * Mat4::from_rotation_y(self.clock * 3.0) * Mat4::from_scale(Vec3::splat(s)); self.draws.push(Draw { mesh: self.ids.marker, inst: Inst::new(m) }); }
     }

@@ -241,7 +241,7 @@ fn bot(g: &mut Game, inp: &mut Input, n: u32, god: bool) {
     for b in &g.bears {
         // leave a bear who suspects nothing alone until popping him goes unnoticed: a guard once he is close, one in the row once he has answered, the one with the list last
         if !b.awake && b.tell < 0.0 && !(if b.rank == 0 { b.pos.distance(g.player.pos) < 16.0 } else if left == 1 { true } else { b.ticked }) { continue; }
-        let c = b.zone(0.0, if (n / 300) % 2 == 0 { 1.6 } else { 0.85 }, 0.02);
+        let c = b.zone(0.0, if b.t.shield { 1.92 } else if (n / 300) % 2 == 0 { 1.6 } else { 0.85 }, 0.02); // over the top of a shield, as HQ says
         let d = c.distance(eye);
         if near.map_or(true, |x| d < x.0) { near = Some((d, c)); }
         let gun = eye + (c - eye).cross(Vec3::Y).normalize_or_zero() * 0.2 - Vec3::Y * 0.15; // it sticks out to the right, and a corner may be in its way
