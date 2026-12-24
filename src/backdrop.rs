@@ -175,10 +175,16 @@ fn coat(rng: &mut Rng, last: &mut u32) -> Mat {
     let c = loop { let c = if rng.chance(0.42) { rng.pick(&BRICKS) } else if rng.chance(0.86) { rng.pick(&PL) } else { 0xbdb7ab }; if c != *last { break c; } };
     *last = c; Mat { tile: 1.0, ..mat(L_HILL, c, 0.0, 0.0) }.shade(rng.r(0.92, 1.1))
 }
+/// Which of sixteen fronts a wall on the hills wears and how light its paint is, in the one byte such a wall has to spare. It goes by the way the wall faces, so the storeys of a house match.
+fn front(n: Vec3) -> u8 {
+    let n = (n.normalize() * 913.0).floor(); let (x, z) = ((n.x * 123.34).rem_euclid(1.0), (n.z * 456.21).rem_euclid(1.0)); let d = x * (x + 45.32) + z * (z + 45.32); let h = ((x + d) * (z + d)).fract();
+    ((h * 4.0) as u8) << 6 | (((h * 37.0).fract() * 4.0) as u8) << 4 | ((h * 101.0).fract() * 16.0) as u8
+}
 /// Four walls and a roof. House walls have their windows three metres apart and count their storeys down from the roof.
 fn block(k: &mut Kit, rng: &mut Rng, m: Mat, roof: Mat, x: (f32, f32), y: (f32, f32), z: (f32, f32)) {
     for (ax, az, bx, bz) in [(x.0, z.1, x.1, z.1), (x.1, z.1, x.1, z.0), (x.1, z.0, x.0, z.0), (x.0, z.0, x.0, z.1)] {
         let l = (bx - ax).abs() + (bz - az).abs(); let (u0, u1, s) = if m.layer == L_HILL { let u = rng.below(4) as f32; (u, u + (l / 2.9).round().max(1.0), 1.0 / 3.0) } else { (0.0, l, 1.0) };
+        let m = if m.layer == L_HILL { Mat { metal: front(k.base.transform_vector3(v3(az - bz, 0.0, bx - ax))), ..m } } else { m };
         k.quad4(m, [v3(ax, y.0, az), v3(bx, y.0, bz), v3(bx, y.1, bz), v3(ax, y.1, az)], [v2(u0, (y.0 - y.1) * s), v2(u1, (y.0 - y.1) * s), v2(u1, 0.0), v2(u0, 0.0)]);
     }
     k.quad(roof, v3(x.0, y.1, z.1), v3(x.1, y.1, z.1), v3(x.1, y.1, z.0), v3(x.0, y.1, z.0));

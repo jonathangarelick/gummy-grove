@@ -245,7 +245,7 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
         float h = hash21(float2(col, row) * 0.317 + 7.3), h2 = fract(h * 57.3); if (h > 1.04 - 0.42 * far.y * far.y) lay = BRICK2;
         tone = float3(0.92 + 0.15 * h2, 0.94 + 0.12 * h2, 0.95 + 0.1 * fract(h * 91.7));
     }
-    if (layer == HILL) { float h = hash21(floor(N.xz * 913.0)); uv = uv * 0.25 + float2(floor(h * 4.0), floor(fract(h * 37.0) * 4.0)) * 0.25; tone *= 0.86 + 0.24 * fract(h * 101.0); du1 *= 0.25; du2 *= 0.25; }
+    if (layer == HILL) { uint m = uint(in.mat.z * 255.0 + 0.5); uv = uv * 0.25 + float2(float(m >> 6u), float((m >> 4u) & 3u)) * 0.25; tone *= 0.86 + 0.016 * float(m & 15u); du1 *= 0.25; du2 *= 0.25; }   // see `front` in backdrop.rs
     float4 a = texA.sample(sRep, uv, lay, gradient2d(du1, du2)), nr = texN.sample(sRep, uv, lay, gradient2d(du1, du2)); float2 t = nr.xy * 2.0 - 1.0;
     if (layer == GROUND || layer == SAND || layer == SLAB || layer == PLASTER || layer == RENDER) {   // fold in a second copy, turned and rescaled, so the pattern never lines up
         float2 uv2 = float2(0.8 * uv.x - 0.6 * uv.y, 0.6 * uv.x + 0.8 * uv.y) * 0.67 + float2(0.37, 0.11); float m = smoothstep(0.35, 0.65, far.y * 0.6 + mid.x * 0.4);
@@ -254,7 +254,7 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     }
     float rough = in.mat.y > 0.004 ? in.mat.y : nr.z, metal = in.mat.z; float3 tint = in.color.rgb, alb = a.rgb * tint * tone;
     float glow = 0.0, grit = 0.25;
-    if (layer == HILL) { alb = a.rgb * mix(max(mix(float3(luma(tint)), tint, 1.25), 0.0) * tone * 0.88, float3(1.0), saturate(a.a * 2.0)); glow = saturate(a.a * 2.0 - 1.0); }
+    if (layer == HILL) { alb = a.rgb * mix(max(mix(float3(luma(tint)), tint, 1.25), 0.0) * tone * 0.88, float3(1.0), saturate(a.a * 2.0)); glow = saturate(a.a * 2.0 - 1.0); metal = 0.0; }
     else if (layer == TILES) { alb = a.rgb * mix(tint, float3(1.0), a.a); }
     else if (layer == CORR || layer == SHUTTER || layer == IRON || layer == DOOR) {
         // old paint: chalky where the sun gets at it, gone where the damp does
