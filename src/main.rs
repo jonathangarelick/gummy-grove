@@ -184,7 +184,7 @@ impl ApplicationHandler for App {
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
         match ev {
-            WindowEvent::CloseRequested => { if let Some(c) = &mut self.core { c.game.pause(); c.game.profile.save(); } el.exit(); }
+            WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(sz) => self.resize(sz.width, sz.height),
             WindowEvent::ScaleFactorChanged { .. } => { if let Some(w) = &self.window { let sz = w.inner_size(); self.resize(sz.width, sz.height); } }
             WindowEvent::Focused(false) => {
@@ -224,6 +224,7 @@ impl ApplicationHandler for App {
         if let (DeviceEvent::MouseMotion { delta }, true, Some(c)) = (ev, self.captured, self.core.as_mut()) { c.inp.dx += delta.0 as f32; c.inp.dy += delta.1 as f32; }
     }
     fn about_to_wait(&mut self, _el: &ActiveEventLoop) { if let Some(w) = &self.window { w.request_redraw(); } }
+    fn exiting(&mut self, _el: &ActiveEventLoop) { if let Some(c) = &mut self.core { c.game.pause(); c.game.profile.save(); } } // however you leave: Cmd+Q never asks to close the window
 }
 
 // ───────────────────────── headless: screenshots and the bot ─────────────────────────

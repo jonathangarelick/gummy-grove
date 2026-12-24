@@ -31,6 +31,8 @@ pub fn chance(p: f32) -> bool { rnd() < p }
 pub fn damp(a: f32, b: f32, k: f32, dt: f32) -> f32 { b + (a - b) * (-k * dt).exp() }
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 fn v3(x: f32, y: f32, z: f32) -> Vec3 { Vec3::new(x, y, z) }
+/// How long HQ stays on the air: as long as one needs to read it.
+fn airtime(s: &str) -> f32 { (s.len() as f32 * 0.042).max(5.0) }
 fn seg_sphere(a: Vec3, b: Vec3, c: Vec3, r: f32) -> Option<Vec3> {
     let ab = b - a;
     let t = ((c - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
@@ -926,7 +928,7 @@ impl Game {
         } else if m.is_none() { r.candy += self.score / 150; if self.score > self.profile.best { self.profile.best = self.score; r.new_best = true; } }
         self.profile.candy += r.candy; self.profile.save();
         self.results = Some(r);
-        self.state = State::Results; self.screens = vec![Screen::Results]; self.want_capture = false;
+        self.state = State::Results; self.screens = vec![Screen::Results]; self.want_capture = false; self.hurt_flash = 0.0;
         self.audio.music(0.15); self.audio.muffle(false); self.muffled = false;
     }
     pub fn to_menu(&mut self) {
@@ -951,11 +953,11 @@ impl Game {
     }
     /// Also when the window closes or loses the keyboard: a run you have won is won, and one more try waits for you.
     pub fn pause(&mut self) {
-        if self.state == State::Dead { self.reload_step(); } if self.state != State::Playing { return; } if self.run.as_ref().is_some_and(|r| r.done) { self.finish_run(true); return; }
+        if self.state == State::Dead && !self.reload_step() { self.finish_run(false); return; } if self.state != State::Playing { return; } if self.run.as_ref().is_some_and(|r| r.done) { self.finish_run(true); return; }
         self.state = State::Paused; self.screens = vec![Screen::Pause]; self.want_capture = false; self.audio.muffle(true);
     }
     pub fn resume(&mut self) { if self.state != State::Paused { return; } self.state = State::Playing; self.screens.clear(); self.want_capture = true; self.audio.muffle(self.player.rush > 0.0); }
-    pub fn skip_intro(&mut self) { if let Some(i) = self.intro.as_mut() { i.t = i.t.max(i.dur * 0.94); self.card.3 = self.card.3.min(1.5); } }
+    pub fn skip_intro(&mut self) { if let Some(i) = self.intro.as_mut() { i.t = i.t.max(i.dur * 0.94); self.card.3 = self.card.3.min(2.2); } }
     pub fn in_intro(&self) -> bool { self.intro.is_some() }
 
     // ───────────────────────── player ─────────────────────────
@@ -1218,7 +1220,7 @@ impl Game {
         self.bark_cd -= rdt; self.chain_t -= rdt; if self.chain_t <= 0.0 { self.chain_n = 0; }
         self.hurt_flash = (self.hurt_flash - rdt * 1.6).max(0.0); self.trauma = (self.trauma - rdt * 1.5).max(0.0);
         if self.player.hp < self.m.max_hp * 0.3 { self.heart_t -= rdt; if self.heart_t <= 0.0 { self.heart_t = 0.85; self.audio.heart(); } }
-        if self.radio.1 > 0.0 { self.radio.1 -= rdt; } else if !self.radio_q.is_empty() && self.card.3 <= 0.6 { self.radio = (self.radio_q.remove(0), 5.0); self.audio.radio(); }
+        if self.radio.1 > 0.0 { self.radio.1 -= rdt; } else if !self.radio_q.is_empty() && self.card.3 <= 0.6 { let s = self.radio_q.remove(0); self.radio = (s, airtime(s)); self.audio.radio(); }
         let hp_p = (self.player.hp / self.m.max_hp).clamp(0.0, 1.0);
         self.hp_ghost = hp_p.max(damp(self.hp_ghost, hp_p, 2.5, rdt));
         self.audio.set_listener(self.player.pos.x, self.player.pos.z, self.player.yaw); self.audio.rate = lerp(1.0, 0.62, self.rush_fx);

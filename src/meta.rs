@@ -179,7 +179,7 @@ static ROLL_CALL: Plan = Plan {
         name("STEVE", Grunt, 8, "YO."), name("PIP", Knife, 1, "ME! ME!"), Name { name: "GARY", kind: None, slot: 4, answer: "" }, name("DEREK", Rifle, 3, "SORRY! HERE!"), name("MR. SQUISH", Grunt, 7, "INDEED."),
     ] }),
     steps: &[
-        Step { act: Do::Reach, at: (13.5, 50.5), roof: false, r: 4.0, label: "Get off the waterfront", radio: &["Nobody knows you are here, Agent. If one spots you, pop him before he finishes his sentence.", "Your carbine is quiet. The bears are not. Right-click to aim. Welcome to the Grove, by the way."] },
+        Step { act: Do::Reach, at: (13.5, 50.5), roof: false, r: 4.0, label: "Get off the waterfront", radio: &["Nobody knows you are here, Agent. Right-click to aim. If one spots you, pop him before he finishes his sentence, and it stays that way."] },
         Step { act: Do::Reach, at: (8.5, 37.5), roof: false, r: 4.0, label: "Go up the hill", radio: &["Something is going on at the football pitch. Up the steps. Hold C to crouch, they see you from half as far."] },
         Step { act: Do::Reach, at: (7.1, 29.6), roof: true, r: 4.5, label: "Get on a roof above the pitch", radio: &["Leave the ones on the pitch alone for now. Get up on a roof first: run at a wall and jump."] },
         Step { act: Do::Roll, at: (9.2, 23.0), roof: false, r: 0.0, label: "Pop them after they answer", radio: &["A roll call. Wait for a bear to answer, then pop him. Nobody will miss him until the list is through."] },
@@ -192,7 +192,7 @@ static ROLL_CALL: Plan = Plan {
 };
 pub static MISSIONS: [Mission; 9] = [
     Mission { id: 101, insert: Insert::Sdv, title: "Roll Call", palette: "morning", seed: 5, layout: &[("crates", 6)],
-        brief: "Agent, the Gummy Armed Forces have seized the Grove. Intel confirms they are carrying pistols. Real ones. Supply got you a proper carbine, but the only ammunition left in the Grove is jellybeans. Every morning the bears line up on the football pitch and a sergeant reads out a list. We would like that list. They do not know you are coming.",
+        brief: "Agent, the Gummy Armed Forces have seized the Grove. Intel confirms they are carrying pistols. Real ones. Supply got you a proper carbine, but the only ammunition left in the Grove is jellybeans. Every morning the bears line up on the football pitch and a sergeant reads out a list. We would like that list. They do not know you are coming. Your carbine is quiet. The bears are not.",
         obj: Obj::Steps(&ROLL_CALL), threats: &[Grunt, Knife, Rifle, Sarge], heads: 0, candy: 150, xp: 220, unlock: None,
         radio: &[] },
     Mission { id: 1, insert: Insert::Para, title: "Operation Sweet Tooth", palette: "morning", seed: 3, layout: &[],

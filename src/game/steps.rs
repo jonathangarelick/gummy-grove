@@ -198,7 +198,7 @@ impl Game {
         let Some(run) = self.run.as_mut() else { return }; let Some(plan) = run.plan else { return };
         if let Some(i) = plan.steps.iter().position(|s| s.act == Do::Roll) { if run.step < i && (run.alarm || !left) { run.step = i; } } // no point in sneaking up on them now
         let (s, g) = (&plan.steps[run.step], run.goals[run.step]);
-        let past = s.act == Do::Reach && !s.roof && self.player.on_ground && pp.y > g.y + 1.4; // there is more than one way up the hill
+        let past = s.act == Do::Reach && !s.roof && self.player.on_ground && pp.y > g.y + 1.4 && (run.step == 0 || run.goals.get(run.step + 1).is_some_and(|q| pp.distance(*q) < 40.0)); // there is more than one way up the hill
         let near = view || past || (pp.x - g.x).hypot(pp.z - g.z) < s.r && (pp.y - g.y).abs() < 1.6 && self.player.on_ground; // any roof with a view will do
         if s.act == Do::Flee {
             run.spawn_t -= dt;
@@ -210,7 +210,7 @@ impl Game {
         run.step += 1; run.hold = 0.0;
         let Some(s) = plan.steps.get(run.step) else { self.complete(); return };
         if s.act == Do::Flee { run.spawn_t = 0.8; run.spawned = 0; }
-        if s.act != Do::Reach { self.radio_q.clear(); self.radio.1 = self.radio.1.min(0.3); } self.radio_q.extend(s.radio); // on the way there HQ may finish a sentence
+        self.radio_q.clear(); if s.act != Do::Reach { self.radio.1 = self.radio.1.min(0.3); } self.radio_q.extend(s.radio); // on the way there HQ may finish a sentence
         if s.act == Do::Flee { self.audio.whistle(); self.announce("NOW THEY KNOW", 0); self.wake(pp, 1e4); self.note = self.note.min(0.4); } else { self.audio.next(); }
         self.lead_t = 0.0; self.checkpoint();
     }

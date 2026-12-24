@@ -270,7 +270,7 @@ impl Game {
     fn hq(&self, ui: &mut Ui, bottom: f32) {
         let (msg, left) = self.radio;
         if left > 0.0 && !msg.is_empty() {
-            let a = (left / 0.4).min(1.0) * ((5.0 - left) / 0.25).clamp(0.0, 1.0);
+            let a = (left / 0.4).min(1.0) * ((airtime(msg) - left) / 0.25).clamp(0.0, 1.0);
             let (x, wd) = (24.0, 400.0);
             let ph = ui.wrap_h(wd - 62.0, 13.5, msg) + 18.0;
             let y = bottom - ph;
