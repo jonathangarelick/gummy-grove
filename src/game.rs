@@ -1057,7 +1057,7 @@ impl Game {
         }
         // in the water, or five seconds of pushing without finding the way out of a hole: back to where you last stood properly
         let (q, j) = (p.pos, &mut self.jam);
-        if p.on_ground && w.nav.spot(q, false).is_some() && w.clear(q.x, q.z, 0.2, q.y + 0.6, q.y + 1.0) { self.safe = q; *j = (q, 0.0); }
+        if p.on_ground && w.floor_at(q.x, q.z, q.y) > q.y - 0.1 && w.nav.spot(q, false).is_some() && w.clear(q.x, q.z, 0.2, q.y + 0.6, q.y + 1.0) { self.safe = q; *j = (q, 0.0); }
         else if q.y < WATER_Y - 1.0 || j.1 > 5.0 { p.pos = self.safe; p.vel = Vec3::ZERO; *j = (self.safe, 0.0); }
         else if (q.x - j.0.x).hypot(q.z - j.0.z) > 4.0 { *j = (q, 0.0); } else if held && (q.x - was.x).hypot(q.z - was.z) < dt * 1.5 { j.1 += dt; }
     }
