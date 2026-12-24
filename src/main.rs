@@ -1,5 +1,5 @@
 //! Gummy Grove: a first-person shooter on a native Metal renderer with Metal Performance Shaders ray tracing.
-#![allow(dead_code, clippy::too_many_arguments, clippy::type_complexity)]
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
 #[macro_use]
 extern crate objc;
 mod arena;

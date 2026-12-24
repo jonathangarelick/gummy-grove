@@ -254,7 +254,7 @@ impl World {
     /// Everything that is the same in every mission.
     fn build_static(&mut self, at: &Atlas) {
         let (mut k, mut dk) = (Kit::new(), Kit::new());
-        self.town.build(at, &mut k, &mut dk, &mut self.solids, &mut self.static_lamps);
+        self.town.build(&mut k, &mut self.solids, &mut self.static_lamps);
         k.origin(); dk.origin();
         self.cake(at, &mut k, &mut dk);
         yards::build(&mut self.town, at, &mut k, &mut dk, &mut self.solids, &mut self.static_lamps);

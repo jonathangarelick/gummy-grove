@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
 pub const TEX: usize = 512;
-pub const LAYERS: usize = 26;
+pub const LAYERS: usize = 25;
 pub const L_FLAT: u8 = 0;
 pub const L_PLASTER: u8 = 1;
 pub const L_BRICK: u8 = 2;
@@ -19,22 +19,21 @@ pub const L_FABRIC: u8 = 10;
 pub const L_HILL: u8 = 11;
 pub const L_DOOR: u8 = 12;
 pub const L_SHUTTER: u8 = 13;
-pub const L_GRASS: u8 = 14;
 /// The same courses as L_BRICK with other bricks in them; the shader picks one or the other for every single brick.
-pub const L_BRICK2: u8 = 15;
+pub const L_BRICK2: u8 = 14;
 /// Grey cement render: what is left where the paint has come off.
-pub const L_RENDER: u8 = 16;
-pub const L_SLAB: u8 = 17;
+pub const L_RENDER: u8 = 15;
+pub const L_SLAB: u8 = 16;
 /// Granite setts, under the asphalt where it has worn away.
-pub const L_SETT: u8 = 18;
-pub const L_TILES: u8 = 19;
-pub const L_MOSAIC: u8 = 20;
-pub const L_LEAF: u8 = 21;
-pub const L_BARK: u8 = 22;
-pub const L_IRON: u8 = 23;
+pub const L_SETT: u8 = 17;
+pub const L_TILES: u8 = 18;
+pub const L_MOSAIC: u8 = 19;
+pub const L_LEAF: u8 = 20;
+pub const L_BARK: u8 = 21;
+pub const L_IRON: u8 = 22;
 /// For the shader only: fine grain for surfaces close to the eye, and masks that say where walls and floors are worn.
-pub const L_GRAIN: u8 = 24;
-pub const L_WEAR: u8 = 25;
+pub const L_GRAIN: u8 = 23;
+pub const L_WEAR: u8 = 24;
 
 // ───────────────────────── noise ─────────────────────────
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
@@ -320,14 +319,6 @@ fn layer(l: u8) -> Vec<Px> {
             let (n, fine, rust, run, dent) = (field(6, 6, 4, 141), grain(1, 142), field(16, 12, 5, 143), field(50, 4, 3, 144), field(4, 4, 3, 145));
             let gone = even(each(|i, _, _| rust[i] + (run[i] - 0.5) * 0.2));
             each(|i, _, _| Px { rgb: grey(0.9 + (n[i] - 0.5) * 0.14 + (run[i] - 0.5) * 0.1 + (fine[i] - 0.5) * 0.05), h: dent[i] * 1.6 + fine[i] * 0.1, rough: 0.46 + n[i] * 0.16, a: gone[i] })
-        }
-        L_GRASS => {
-            let (n, m, f, tuft) = (field(6, 6, 5, 151), field(26, 26, 3, 152), grain(1, 153), Cells::new(26, 26, 0.95, 154));
-            each(|i, u, v| {
-                let t = tuft.at(u, v); let bush = sstep(0.55, 0.2, t.1) * on(t.2 > 0.45); let dry = sstep(0.4, 0.62, n[i]);
-                let c = mix3(mix3([0.27, 0.36, 0.17], [0.47, 0.43, 0.25], dry), mix3([0.17, 0.28, 0.11], [0.26, 0.36, 0.14], t.2), bush * 0.85);
-                Px { rgb: mul3(c, 0.72 + m[i] * 0.3 + f[i] * 0.26), h: m[i] * 0.6 + f[i] * 0.4 + bush * 1.2, rough: 1.0, a: 0.0 }
-            })
         }
         L_TILES => {
             // glazed fifteen-centimetre squares, none quite flat, with the odd corner knocked off
@@ -616,7 +607,7 @@ pub struct Atlas {
     /// White on nothing, to be tinted: water running down from above, dirt splashed up from below, soot, moss.
     pub stains: [Rect; 4],
     /// The mural is twice as wide as it is high, the frieze for the square more than seven times.
-    pub bear: Rect, pub king: Rect, pub mural: Rect, pub frieze: Rect, pub crate_label: Rect, pub shield: Rect, pub splat: Rect, pub white: Rect,
+    pub bear: Rect, pub king: Rect, pub mural: Rect, pub frieze: Rect, pub crate_label: Rect, pub splat: Rect, pub white: Rect,
 }
 pub const TAGS: [&str; 9] = ["VIVA O REI GUMMY", "GUMMY LIVRE", "DOCE OU MORTE", "PAZ, AMOR E JUJUBA", "URSO NÃO DORME", "JUJUBA 4EVER", "DOCE DEMAIS!", "CUIDADO: URSO BRAVO", "O AÇÚCAR É NOSSO"];
 pub const SIGNS: [&str; 14] = ["BAR DO GUMMY", "MERCADINHO JUJUBA", "DOCERIA DO REI", "AÇAÍ & BALAS", "BARBEARIA DO URSO", "LAN HOUSE GELATINA", "PADARIA DOCE VIDA", "BORRACHARIA URSÃO",
@@ -935,7 +926,6 @@ pub fn build_atlas(f: &Fonts) -> Atlas {
     let pics: Vec<Canvas> = std::thread::scope(|s| { let hs: Vec<_> = (0..21 + SIGNS.len()).map(|i| s.spawn(move || paint(i))).collect(); hs.into_iter().map(|h| h.join().unwrap()).collect() });
     let bear = small(160, 256, &|c| stencil_bear(c, 80.0, 138.0, 66.0, white, false)); let king = small(160, 256, &|c| stencil_bear(c, 80.0, 150.0, 62.0, white, true));
     let label = small(256, 128, &|c| { c.fit(&f.sign, "DOCES", 128.0, 74.0, 72.0, 240.0, [22, 14, 8, 215]); c.fit(&f.sign, "FRÁGIL · 20 KG", 128.0, 110.0, 26.0, 240.0, [22, 14, 8, 215]); });
-    let shield = small(320, 80, &|c| c.fit(&f.sign, "S.W.E.E.T.", 160.0, 60.0, 56.0, 310.0, white));
     // a splash of goo: thick in the middle, thrown out all round, the last drops on their own
     let splat = small(256, 256, &|c| {
         c.shape((40.0, 216.0), (40.0, 216.0), white, |x, y| { let (x, y) = (x - 128.0, y - 128.0); let a = y.atan2(x); x.hypot(y) - 58.0 - 7.0 * (a * 5.0 + 0.8).sin() - 5.0 * (a * 3.0 - 1.1).sin() });
@@ -956,10 +946,10 @@ pub fn build_atlas(f: &Fonts) -> Atlas {
     };
     // rows of about the same height: 512, 512, 256, then tags and signs
     let mut r: Vec<Rect> = pics[..8].iter().map(&mut place).collect(); r.extend([&pics[8], &pics[9], &pics[10], &splat, &label].map(&mut place));
-    let (splat, crate_label) = (r[11], r[12]); let (bear, king, frieze, shield, blank) = (place(&bear), place(&king), place(&pics[11]), place(&shield), place(&blank));
+    let (splat, crate_label) = (r[11], r[12]); let (bear, king, frieze, blank) = (place(&bear), place(&king), place(&pics[11]), place(&blank));
     let tags = pics[12..21].iter().map(&mut place).collect(); let signs = pics[21..].iter().map(&mut place).collect();
     atlas.premultiply();
-    Atlas { size, px: atlas.px, tags, signs, posters: r[1..7].to_vec(), stains: [r[7], r[8], r[9], r[10]], bear, king, mural: r[0], frieze, crate_label, shield, splat, white: blank }
+    Atlas { size, px: atlas.px, tags, signs, posters: r[1..7].to_vec(), stains: [r[7], r[8], r[9], r[10]], bear, king, mural: r[0], frieze, crate_label, splat, white: blank }
 }
 
 #[derive(Copy, Clone)]

@@ -135,7 +135,7 @@ impl Game {
             if b.tell > patience(b.line) { b.awake = true; b.seen = true; b.cool_t = rr(0.4, 1.0); if b.rank > 0 { self.alarm(); } else { self.announce("SPOTTED", 0); } self.wake(b.pos, 25.0); }
         }
         // guns down, heads up; the one with the list has his nose in it
-        Self::animate(b, dt, walk, -0.95, false, self.clock);
+        Self::animate(b, dt, walk, -0.95, false);
         if b.rank == CHIEF { b.arm_l = -0.3; b.head_x = if telling { 0.0 } else { 0.42 }; } else { b.head_x = 0.0; if !b.t.two { b.arm_l = 1.25 - 2.7 * (b.aim_t * 4.0).min(1.0); } }
     }
 

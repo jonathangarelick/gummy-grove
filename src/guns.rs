@@ -44,7 +44,7 @@ fn arms(k: &mut Kit, g: [f32; 3], fore: Option<[f32; 3]>) {
 }
 
 // ───────────────────────── player weapons ─────────────────────────
-fn carbine(k: &mut Kit) -> (f32, f32) {
+fn carbine(k: &mut Kit) -> f32 {
     k.tube(STEEL_L, 0.0085, 0.2, 0.47, 0.0, 0.0, 14, 0.0085).tube(STEEL, 0.0125, 0.47, 0.525, 0.0, 0.0, 10, 0.0125).tube(RUBBER, 0.0062, 0.52, 0.5265, 0.0, 0.0, 8, 0.0062);
     for i in 0..3 { k.bx(RUBBER, 0.028, 0.004, 0.008, 0.0, 0.0, 0.485 + i as f32 * 0.013); }
     k.tube(POLY, 0.026, 0.088, 0.375, 0.0, 0.0, 8, 0.026);
@@ -67,9 +67,9 @@ fn carbine(k: &mut Kit) -> (f32, f32) {
     k.bx(STEEL, 0.006, 0.02, 0.004, 0.0, 0.055, 0.355);
     k.rod(TAN, 0.0135, [0.0, -0.03, 0.2], [0.0, -0.108, 0.192], 10, true);
     arms(k, [0.0, -0.095, -0.07], Some([0.004, -0.085, 0.196]));
-    (sight, 0.53)
+    sight
 }
-fn shotgun(k: &mut Kit) -> (f32, f32) {
+fn shotgun(k: &mut Kit) -> f32 {
     k.tube(STEEL_L, 0.0115, 0.1, 0.66, 0.0, 0.0, 14, 0.0115).tube(RUBBER, 0.0088, 0.655, 0.662, 0.0, 0.0, 10, 0.0088);
     k.tube(STEEL, 0.0115, 0.1, 0.56, 0.0, -0.027, 14, 0.0115).tube(STEEL_L, 0.013, 0.56, 0.578, 0.0, -0.027, 14, 0.013);
     k.bx(STEEL, 0.016, 0.052, 0.014, 0.0, -0.013, 0.5);
@@ -82,14 +82,14 @@ fn shotgun(k: &mut Kit) -> (f32, f32) {
     k.bx(POLY, 0.008, 0.034, 0.118, 0.024, -0.006, 0.0);
     for i in 0..5 { let z = -0.044 + i as f32 * 0.022; k.rod(bean(i), 0.0098, [0.032, -0.03, z], [0.032, 0.012, z], 10, false).rod(BRASS, 0.0102, [0.032, 0.012, z], [0.032, 0.02, z], 10, false); } // gumball shells in the saddle
     arms(k, [0.0, -0.1, -0.165], None);
-    (0.036, 0.665)
+    0.036
 }
 fn pump(k: &mut Kit) {
     k.tube(POLY, 0.026, 0.22, 0.4, 0.0, -0.02, 12, 0.026);
     let mut z = 0.235; while z < 0.39 { k.tube(POLY, 0.0285, z, z + 0.009, 0.0, -0.02, 12, 0.0285); z += 0.022; }
     lead_arm(k, [0.004, -0.058, 0.31]);
 }
-fn launcher(k: &mut Kit) -> (f32, f32) {
+fn launcher(k: &mut Kit) -> f32 {
     k.tube(STEEL, 0.03, 0.1, 0.3, 0.0, 0.0, 16, 0.03).tube(STEEL_L, 0.033, 0.285, 0.302, 0.0, 0.0, 16, 0.033).tube(RUBBER, 0.0245, 0.298, 0.3035, 0.0, 0.0, 14, 0.0245);
     k.tube(STEEL_L, 0.062, -0.03, 0.094, 0.0, -0.03, 18, 0.062);
     for i in 0..6 { let a = i as f32 / 6.0 * TAU + 0.52; k.tube(RUBBER, 0.017, 0.092, 0.0955, a.cos() * 0.036, -0.03 + a.sin() * 0.036, 10, 0.017).bx(STEEL, 0.006, 0.006, 0.1, (a + 0.52).cos() * 0.06, -0.03 + (a + 0.52).sin() * 0.06, 0.032); }
@@ -102,7 +102,7 @@ fn launcher(k: &mut Kit) -> (f32, f32) {
     k.rail(STEEL, -0.1, 0.11, 0.053);
     let sight = optic(k, 0.0, 0.059);
     arms(k, [0.0, -0.12, -0.105], Some([0.004, -0.1, 0.194]));
-    (sight, 0.31)
+    sight
 }
 
 // ───────────────────────── bear weapons ─────────────────────────
@@ -182,11 +182,11 @@ pub fn rocket() -> Mesh {
 }
 
 /// A weapon as you hold it. Meshes are in the gun's own frame (+Z forward); the game flips them to face away from the camera.
-pub struct ViewModel { pub body: Mesh, pub pump: Option<Mesh>, pub ball: Option<Mesh>, pub barrels: Option<Mesh>, pub dot_z: Option<f32>, pub sight_y: f32, pub hip: Vec3, pub ads_z: f32, pub mz: f32 }
-fn vm(f: impl Fn(&mut Kit) -> (f32, f32), hip: [f32; 3], ads_z: f32) -> ViewModel {
+pub struct ViewModel { pub body: Mesh, pub pump: Option<Mesh>, pub ball: Option<Mesh>, pub barrels: Option<Mesh>, pub dot_z: Option<f32>, pub sight_y: f32, pub hip: Vec3, pub ads_z: f32 }
+fn vm(f: impl Fn(&mut Kit) -> f32, hip: [f32; 3], ads_z: f32) -> ViewModel {
     let mut k = Kit::new();
-    let (sight_y, mz) = f(&mut k);
-    ViewModel { body: k.m, pump: None, ball: None, barrels: None, dot_z: None, sight_y, hip: hip.into(), ads_z, mz }
+    let sight_y = f(&mut k); // where the eye goes when you aim
+    ViewModel { body: k.m, pump: None, ball: None, barrels: None, dot_z: None, sight_y, hip: hip.into(), ads_z }
 }
 pub fn player_guns() -> [ViewModel; 3] {
     let mut c = vm(carbine, [0.135, -0.118, -0.27], -0.17); c.dot_z = Some(0.012);
@@ -199,11 +199,11 @@ pub fn player_guns() -> [ViewModel; 3] {
 /// First-person versions of the weapons you take off the bears.
 pub fn loot_vm(w: Wpn) -> ViewModel {
     match w {
-        Wpn::Pistol => vm(|k| { pistol(k); arms(k, [0.0, -0.075, -0.06], None); (0.042, 0.12) }, [0.11, -0.085, -0.36], -0.32),
-        Wpn::Sniper => vm(|k| { sniper(k); arms(k, [0.0, -0.1, -0.07], Some([0.004, -0.075, 0.2])); (0.068, 0.79) }, [0.135, -0.12, -0.27], -0.15),
-        Wpn::Rpg => vm(|k| { rpg(k); warhead(k); arms(k, [0.0, -0.08, 0.11], Some([0.004, -0.07, 0.02])); (0.06, 0.78) }, [0.16, -0.09, -0.2], -0.2),
-        Wpn::Minigun => { let mut v = vm(|k| { minigun(k); arms(k, [-0.04, -0.03, -0.3], Some([0.004, 0.09, -0.08])); (0.12, 0.64) }, [0.14, -0.25, -0.5], -0.5); v.barrels = Some(build(barrels, 1.0)); v }
-        _ => vm(|k| { ak(k); arms(k, [0.0, -0.085, -0.065], Some([0.004, -0.065, 0.2])); (0.07, 0.62) }, [0.135, -0.118, -0.27], -0.2),
+        Wpn::Pistol => vm(|k| { pistol(k); arms(k, [0.0, -0.075, -0.06], None); 0.042 }, [0.11, -0.085, -0.36], -0.32),
+        Wpn::Sniper => vm(|k| { sniper(k); arms(k, [0.0, -0.1, -0.07], Some([0.004, -0.075, 0.2])); 0.068 }, [0.135, -0.12, -0.27], -0.15),
+        Wpn::Rpg => vm(|k| { rpg(k); warhead(k); arms(k, [0.0, -0.08, 0.11], Some([0.004, -0.07, 0.02])); 0.06 }, [0.16, -0.09, -0.2], -0.2),
+        Wpn::Minigun => { let mut v = vm(|k| { minigun(k); arms(k, [-0.04, -0.03, -0.3], Some([0.004, 0.09, -0.08])); 0.12 }, [0.14, -0.25, -0.5], -0.5); v.barrels = Some(build(barrels, 1.0)); v }
+        _ => vm(|k| { ak(k); arms(k, [0.0, -0.085, -0.065], Some([0.004, -0.065, 0.2])); 0.07 }, [0.135, -0.118, -0.27], -0.2),
     }
 }
 /// The floating reticle of the holographic sight: a dot and a ring.

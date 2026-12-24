@@ -25,7 +25,7 @@ struct Globals {
     float4 res;              // w, h, 1/w, 1/h
     float4 misc;             // frame, rt scale, exposure, bloom
     float4 post;             // saturation, rush, hurt, chromatic aberration
-    float4 post2;            // vignette, history valid, taa blend, low health
+    float4 post2;            // vignette, history valid, taa blend, sun on the gun in your hands
     float4 counts;           // lights, spheres, which light is the first lamp, rooms
     float4 air;              // how much of the baked light is in, how far from the eye the lamps in the list will do
     float4 cool;             // tint for shadows
@@ -217,7 +217,7 @@ vertex GOut g_vs(uint vid [[vertex_id]], uint iid [[instance_id]], const device 
 }
 struct GFrag { float4 albedo [[color(0)]]; float4 normal [[color(1)]]; float4 emissive [[color(2)]]; };
 // Texture layers the shader treats in a special way (numbered as in tex.rs).
-constant uint PLASTER = 1u, BRICK = 2u, CONC = 3u, GROUND = 4u, CORR = 5u, SAND = 7u, RUSTY = 9u, HILL = 11u, DOOR = 12u, SHUTTER = 13u, GRASS = 14u, BRICK2 = 15u, RENDER = 16u, SLAB = 17u, SETT = 18u, TILES = 19u, IRON = 23u, GRAIN = 24u, WEAR = 25u;
+constant uint PLASTER = 1u, BRICK = 2u, CONC = 3u, GROUND = 4u, CORR = 5u, SAND = 7u, RUSTY = 9u, HILL = 11u, DOOR = 12u, SHUTTER = 13u, BRICK2 = 14u, RENDER = 15u, SLAB = 16u, SETT = 17u, TILES = 18u, IRON = 22u, GRAIN = 23u, WEAR = 24u;
 fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], texture2d_array<float> texA [[texture(0)]], texture2d_array<float> texN [[texture(1)]]) {
     uint layer = uint(in.mat.x * 255.0 + 0.5);
     float3 N = normalize(in.nrm + float3(0.0, 1e-6, 0.0)), toCam = G.camPos.xyz - in.wpos;
@@ -245,7 +245,7 @@ fragment GFrag g_fs(GOut in [[stage_in]], constant Globals& G [[buffer(2)]], tex
     }
     if (layer == HILL) { float h = hash21(floor(N.xz * 913.0)); uv = uv * 0.25 + float2(floor(h * 4.0), floor(fract(h * 37.0) * 4.0)) * 0.25; tone *= 0.86 + 0.24 * fract(h * 101.0); du1 *= 0.25; du2 *= 0.25; }
     float4 a = texA.sample(sRep, uv, lay, gradient2d(du1, du2)), nr = texN.sample(sRep, uv, lay, gradient2d(du1, du2)); float2 t = nr.xy * 2.0 - 1.0;
-    if (layer == GROUND || layer == SAND || layer == GRASS || layer == SLAB || layer == PLASTER || layer == RENDER) {   // fold in a second copy, turned and rescaled, so the pattern never lines up
+    if (layer == GROUND || layer == SAND || layer == SLAB || layer == PLASTER || layer == RENDER) {   // fold in a second copy, turned and rescaled, so the pattern never lines up
         float2 uv2 = float2(0.8 * uv.x - 0.6 * uv.y, 0.6 * uv.x + 0.8 * uv.y) * 0.67 + float2(0.37, 0.11); float m = smoothstep(0.35, 0.65, far.y * 0.6 + mid.x * 0.4);
         float4 a2 = texA.sample(sRep, uv2, lay), n2 = texN.sample(sRep, uv2, lay); float2 t2 = n2.xy * 2.0 - 1.0; t2 = float2(0.8 * t2.x + 0.6 * t2.y, -0.6 * t2.x + 0.8 * t2.y);
         a = mix(a, a2, m); t = mix(t, t2, m); nr = mix(nr, n2, m);
@@ -735,7 +735,7 @@ vertex UiOut ui_vs(uint vid [[vertex_id]], const device UiVert* verts [[buffer(0
     o.uv = float2(v.uv); o.color = unpack_unorm4x8_to_float(v.color); o.shape = float4(v.shape); return o;
 }
 fragment float4 ui_fs(UiOut in [[stage_in]], texture2d<float> font [[texture(0)]]) {
-    float4 c = in.color; c.rgb = c.rgb;
+    float4 c = in.color;
     if (in.shape.w > 0.5 && in.shape.w < 1.5) { c.a *= font.sample(sLin, in.uv).r; }
     else {
         float2 q = abs(in.uv) - in.shape.xy + in.shape.z;
@@ -755,5 +755,5 @@ fragment float4 ui_fs(UiOut in [[stage_in]], texture2d<float> font [[texture(0)]
     }
     return float4(c.rgb * c.a, c.a);
 }
-// plain copy with optional sharpening, used when the internal image is already at window size
+// plain copy, used when the internal image is already at window size
 fragment float4 copy_fs(FsIn in [[stage_in]], texture2d<float> src [[texture(0)]]) { return src.sample(sLin, in.uv); }

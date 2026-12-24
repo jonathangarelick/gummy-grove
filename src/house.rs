@@ -25,7 +25,6 @@ pub const FRAME: Mat = mat(L_FLAT, 0xd4d0c6, 0.55, 0.0);
 pub const BARS: Mat = mat(L_METAL, 0x45484d, 0.5, 0.8);
 pub const LAMP: Mat = mat(L_FLAT, 0xfff0d0, 0.4, 0.0).night(1.0);
 pub const GROUND: Mat = mat(L_GROUND, 0xffffff, 0.0, 0.0).tile(1.0 / 6.0);
-pub const GRASS: Mat = mat(L_GRASS, 0xffffff, 0.0, 0.0).tile(0.04);
 /// Glazed wall tiles, to be tinted.
 pub const TILES: Mat = mat(L_TILES, 0xffffff, 0.0, 0.0);
 /// Portuguese pavement: waves of black and white stones.
@@ -39,7 +38,6 @@ pub const PL: [u32; 12] = [0x6fa8a0, 0xdcb873, 0xc98a78, 0x7fa3bd, 0xa9c8b0, 0xb
 /// Every lorry load of bricks comes from another kiln.
 const CLAY: [u32; 5] = [0xffffff, 0xf4e6de, 0xfff0da, 0xe6dcd8, 0xfae0d2];
 pub const DOORS: [u32; 5] = [0x3d6f9c, 0x4d7a52, 0x8a4a32, 0x6b6f76, 0xd8d2c4];
-pub const CARS: [u32; 6] = [0xd8d2c4, 0x9c2b22, 0x2d5c8a, 0xc9b06a, 0x3a3d40, 0x5a2a16];
 pub fn cloth(hex: u32) -> Mat { mat(L_FABRIC, hex, 0.0, 0.0) }
 pub fn paint(hex: u32) -> Mat { mat(L_PLASTER, hex, 0.0, 0.0) }
 pub fn v3(x: f32, y: f32, z: f32) -> Vec3 { Vec3::new(x, y, z) }
@@ -304,13 +302,6 @@ pub fn tank(k: &mut Kit, x: f32, y: f32, z: f32, r: f32, h: f32) {
     for t in [0.3, 0.62] { k.cyl(BLUE, r * 1.04, r * 1.04, v3(x, y + h * t, z), v3(x, y + h * t + 0.06, z), 18, true); }
     k.ellipsoid(BLUE, v3(r * 0.98, r * 0.22, r * 0.98), v3(x, y + h, z), 16, false).cyl(BLUE, r * 0.25, r * 0.25, v3(x, y + h, z), v3(x, y + h + r * 0.32, z), 10, true);
 }
-/// Rebar left standing at the corners for the floor that will be built one day.
-pub fn rebar(k: &mut Kit, rng: &mut Rng, q: &Quad, y: f32) {
-    for c in inset(q, [0.25; 4]) {
-        for _ in 0..3 { let (dx, dz) = (rng.r(-0.1, 0.1), rng.r(-0.1, 0.1)); k.cyl(RUST, 0.014, 0.014, v3(c.x + dx, y - 0.1, c.y + dz), v3(c.x + dx * 1.6, y + rng.r(0.4, 1.0), c.y + dz * 1.6), 4, false); }
-    }
-}
-pub fn dish(k: &mut Kit, x: f32, y: f32, z: f32) { k.cyl(GREY, 0.03, 0.03, v3(x, y, z), v3(x, y + 0.7, z), 6, false).ellipsoid(GREY, v3(0.42, 0.42, 0.1), v3(x, y + 0.85, z + 0.1), 12, false); }
 /// A washing line with the week's laundry on it.
 pub fn laundry(k: &mut Kit, rng: &mut Rng, a: Vec3, b: Vec3, posts: bool) {
     if posts { for p in [a, b] { k.cyl(GREY, 0.025, 0.025, p - Vec3::Y * 1.7, p, 5, false); } }

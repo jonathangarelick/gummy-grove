@@ -1,4 +1,4 @@
-//! Combat, bear AI, missions and the per-frame scene. A fairly direct port of the web version's game loop.
+//! Combat, bear AI, missions and the per-frame scene. The rules come from the web version; missions played place by place are in game/steps.rs, what is drawn on top in game/hud.rs.
 use crate::audio::{Audio, HERE};
 use crate::bear::{self, BearPose};
 use crate::gfx::{Draw, GummyU, Inst, Renderer, Sprite};
@@ -441,7 +441,7 @@ impl Game {
         self.bears.push(b);
         id
     }
-    fn animate(b: &mut Bear, dt: f32, moving: bool, elev: f32, aiming: bool, clock: f32) {
+    fn animate(b: &mut Bear, dt: f32, moving: bool, elev: f32, aiming: bool) {
         b.phase += dt * b.hop * if moving { 1.0 } else { 0.45 };
         let h = b.phase.sin().abs();
         b.gy = h * if moving { if aiming { 0.12 } else { 0.28 } } else { 0.05 };
@@ -454,7 +454,6 @@ impl Game {
         b.head_x = -elev * 0.5;
         if b.fsm != Fsm::Idle { b.spin += dt * 26.0; }
         if b.flash > 0.0 { b.flash = (b.flash - dt).max(0.0); }
-        let _ = clock;
     }
     fn enemy_shoot(&mut self, b: &mut Bear) {
         let t = b.t;
@@ -576,7 +575,7 @@ impl Game {
                 if b.minion_t <= 0.0 && self.bears.len() < 14 { b.minion_t = 8.0; for _ in 0..2 { self.spawn_bear(Kind::Knife, Some(b.pos + v3(rr(-2.0, 2.0), 0.3, rr(-2.0, 2.0))), false); } }
             }
             let (elev, aiming) = ((pp.y + self.player.h * 0.65 - b.pos.y - 1.18 * b.s).atan2(dist), b.fsm != Fsm::Idle);
-            Self::animate(&mut b, dt, moving, elev, aiming, self.clock);
+            Self::animate(&mut b, dt, moving, elev, aiming);
             self.bears[i] = b;
             // keep bears from stacking
             let (head, tail) = self.bears.split_at_mut(i + 1);
@@ -1137,8 +1136,7 @@ impl Game {
                 self.cam_pos = v3(self.menu_t.sin() * 13.0, SQUARE_Y + 4.6, self.menu_t.cos() * 13.0);
                 let f = (v3(-2.5, SQUARE_Y + 3.0, 0.0) - self.cam_pos).normalize();
                 self.cam_rot = v3(f.y.asin(), (-f.x).atan2(-f.z), 0.0); self.fov = 55.0;
-                let c = self.clock;
-                for b in self.props.iter_mut() { Self::animate(b, rdt, false, 0.0, false, c); }
+                for b in self.props.iter_mut() { Self::animate(b, rdt, false, 0.0, false); }
             }
             State::Dead => {
                 self.clock += rdt; self.dead_t -= rdt;

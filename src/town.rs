@@ -79,7 +79,6 @@ const PLAN: [&str; N] = [
 pub const SQUARE: [usize; 4] = [25, 25, 34, 34];
 pub const PITCH: [usize; 4] = [5, 19, 12, 28];
 pub const LOOKOUT: [usize; 4] = [27, 2, 36, 5];
-pub const STAIRWAY: [usize; 4] = [28, 6, 34, 23];
 /// First row of the quay, which is drawn in one piece by the world.
 pub const QUAY: usize = 51;
 
@@ -129,8 +128,8 @@ impl Front {
     pub fn ground(&self, x: f32) -> f32 { self.g0 + (self.g1 - self.g0) * ((x - self.x0) / (self.x1 - self.x0)).clamp(0.0, 1.0) }
     pub fn at(&self, x: f32, y: f32, z: f32) -> Vec3 { self.xf.transform_point3(v3(x, y, z)) }
 }
-/// A flat roof or terrace: one footprint per cell of the house, and which of its sides look down on something at least a metre lower.
-pub struct Roof { pub lot: usize, pub y: f32, pub cells: Vec<Quad>, pub edge: [bool; 4], pub top: bool }
+/// A flat roof or terrace: one footprint per cell of the house.
+pub struct Roof { pub lot: usize, pub y: f32, pub cells: Vec<Quad>, pub top: bool }
 
 pub struct Town { pub cells: Vec<Cell>, corner: Vec<Vec2>, pub lots: Vec<Lot>, pub fronts: Vec<Front>, pub roofs: Vec<Roof> }
 
@@ -263,8 +262,8 @@ impl Town {
 
         for li in 0..self.lots.len() {
             let mut l = self.lots[li].clone(); let mut ground = [(-FAR, FAR); 4]; let (mut least, mut wide) = (-FAR, false);
-            for k in 0..4 { for (n, (i, j, _, _)) in Self::edges(&l, k).into_iter().enumerate() {
-                let c = self.cell(i as i32 + D4[k].0, j as i32 + D4[k].1); let _ = n;
+            for k in 0..4 { for (i, j, _, _) in Self::edges(&l, k) {
+                let c = self.cell(i as i32 + D4[k].0, j as i32 + D4[k].1);
                 if !c.kind.walkable() || matches!(c.kind, Kind::Room(_)) { if matches!(c.kind, Kind::Sea | Kind::Land) { ground[k].1 = ground[k].1.min(c.y); } continue; }
                 let h = Self::slope(c); let (a, b) = (h.iter().fold(-FAR, |m, v| m.max(*v)), h.iter().fold(FAR, |m, v| m.min(*v)));
                 ground[k] = (ground[k].0.max(a), ground[k].1.min(b)); if c.kind == Kind::Under { least = f32::max(least, c.y + 3.0); }
@@ -273,7 +272,7 @@ impl Town {
             l.hi = ground.iter().fold(-FAR, |m, g| m.max(g.0)); l.lo = ground.iter().fold(FAR, |m, g| m.min(g.1));
             let mean = (0..l.w * l.d).map(|n| field[(l.j + n / l.w) * N + l.i + n % l.w]).sum::<f32>() / (l.w * l.d) as f32;
             let r = rng.f();
-            l.roof = if let Some(u) = l.under { u + ROOM_H - ROOM_H + 0.25 + if r < 0.3 { 0.0 } else if r < 0.8 { 3.0 } else { 6.0 } }
+            l.roof = if let Some(u) = l.under { u + 0.25 + if r < 0.3 { 0.0 } else if r < 0.8 { 3.0 } else { 6.0 } }
                 else if l.hi > -FAR { let n = if l.hi - l.lo >= 2.9 && r < 0.3 && !wide { 0.0 } else if r < 0.58 && !wide { 1.0 } else if r < 0.92 { 2.0 } else { 3.0 }; l.hi + 3.0 * n + if n > 0.0 { rng.r(-0.25, 0.3) } else { 0.0 } }
                 else { (mean / 0.75).round() * 0.75 + rng.r(3.0, 9.5) };
             l.roof = l.roof.max(least);
@@ -336,10 +335,10 @@ impl Town {
     }
 
     // ───────────────────────── building it ─────────────────────────
-    pub fn build(&mut self, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<Solid>, lamps: &mut Vec<Lamp>) {
+    pub fn build(&mut self, k: &mut Kit, solids: &mut Vec<Solid>, lamps: &mut Vec<Lamp>) {
         self.pave(k, solids);
         let mut fronts = Vec::new(); let mut roofs = Vec::new();
-        for li in 0..self.lots.len() { let mut rng = Rng(self.lots[li].seed); self.raise(li, at, &mut rng, k, dk, solids, &mut fronts, &mut roofs); }
+        for li in 0..self.lots.len() { let mut rng = Rng(self.lots[li].seed); self.raise(li, &mut rng, k, solids, &mut fronts, &mut roofs); }
         for r in 0..26 { self.hollow(r, k, solids, lamps); }
         self.fronts = fronts; self.roofs = roofs;
     }
@@ -365,7 +364,6 @@ impl Town {
                 Kind::Stairs(d) => {
                     let s = (d + 2) % 4; solids.push(Solid::quad(std::array::from_fn(|n| q[(s + n) % 4]), -30.0, c.y, 1.5, true));
                     let (a, b) = (|t: f32| big[s].lerp(big[(d + 1) % 4], t), |t: f32| big[(s + 1) % 4].lerp(big[d], t));
-                    let edge = |t: f32| if t <= 0.0 { (q[s], q[(s + 1) % 4], 0.0) } else { (a(t), b(t), 0.0) }; let _ = edge;
                     let mut t0 = 0.0;
                     for n in 0..=8 { // eight steps, their middles lying on the slope that is actually walked
                         let (t1, y) = (if n == 8 { 1.0 } else { (n as f32 + 0.5) / 8.0 }, c.y + n as f32 * 0.1875);
@@ -411,9 +409,8 @@ impl Town {
     }
 
     /// Put up one house: every storey, every side, with doors where there is ground in front and windows where there is air.
-    fn raise(&self, li: usize, at: &Atlas, rng: &mut Rng, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<Solid>, fronts: &mut Vec<Front>, roofs: &mut Vec<Roof>) {
+    fn raise(&self, li: usize, rng: &mut Rng, k: &mut Kit, solids: &mut Vec<Solid>, fronts: &mut Vec<Front>, roofs: &mut Vec<Roof>) {
         let l = &self.lots[li]; let top = l.storeys.len() - 1;
-        let _ = (at, &dk);
         let raw = rng.f(); let first = if raw < 0.4 { BRICK } else if raw < 0.55 { RENDER } else { paint(rng.pick(&PL)) }; let rest = if rng.chance(0.5) { first } else if rng.chance(0.65) { BRICK } else { paint(rng.pick(&PL)) };
         let skirt = if raw >= 0.55 && rng.chance(0.4) { Some(paint(rng.pick(&PL)).shade(0.75)) } else { None }; let (bars, want) = (rng.chance(0.6), rng.below(6));
         let mut doors = 0;
@@ -432,7 +429,7 @@ impl Town {
             let above = l.storeys.get(n + 1);
             if above.map_or(true, |a| (0..4).any(|e| a.off[e] < s.off[e] - 0.01)) {
                 let m = if n == top && rng.chance(0.16) { CORR.shade(0.9) } else { SLAB.shade(rng.r(0.78, 1.0)) }; for q in &quads { floor(k, m, q, s.y1); }
-                roofs.push(Roof { lot: li, y: s.y1, cells: quads.clone(), top: n == top, edge: std::array::from_fn(|e| Self::edges(l, e).iter().any(|c| self.air(c.0, c.1, e)[0].0 < s.y1 - 1.0)) });
+                roofs.push(Roof { lot: li, y: s.y1, cells: quads.clone(), top: n == top });
             }
             let wall_m = if n == 0 { first } else { rest };
             for side in 0..4 {

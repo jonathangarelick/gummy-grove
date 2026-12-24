@@ -205,7 +205,7 @@ impl Scene {
 
 /// Everything that shines, for one bake: the sky and sun, and each lamp's place, reach and colour (black if it is off).
 pub struct Light { pub pal: Palette, pub lamps: Vec<[Vec4; 2]> }
-/// The sky with its clouds smeared evenly over it. Mirrors `sky` in the shaders.
+/// The sky with its clouds smeared evenly over it. Mirrors `softSky` in the shaders.
 fn sky(p: &Palette, d: Vec3) -> Vec3 {
     let sun = p.sun_color * p.sun_i; let s = d.dot(p.sun_dir).max(0.0); let flat = |v: Vec3| Vec2::new(v.x, v.z).normalize_or_zero(); let mid = p.far.lerp(p.mid, (0.5 + 0.5 * flat(d).dot(flat(p.sun_dir))).powf(1.5));
     if d.y < 0.0 { return mid.lerp(p.bot, (-d.y * 4.0).min(1.0)); }

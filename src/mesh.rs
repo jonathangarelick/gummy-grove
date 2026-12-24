@@ -65,8 +65,6 @@ fn perp(a: Vec3) -> (Vec3, Vec3) {
 }
 impl Kit {
     pub fn new() -> Self { Kit { m: Mesh::default(), base: Mat4::IDENTITY } }
-    /// Place everything that follows relative to a point and heading.
-    pub fn at(&mut self, x: f32, y: f32, z: f32, ry: f32) -> &mut Self { self.base = Mat4::from_translation(Vec3::new(x, y, z)) * Mat4::from_rotation_y(ry); self }
     pub fn origin(&mut self) -> &mut Self { self.base = Mat4::IDENTITY; self }
     pub fn push(&mut self, local: Mat4) -> Mat4 { let old = self.base; self.base = old * local; old }
     pub fn pop(&mut self, old: Mat4) { self.base = old; }
