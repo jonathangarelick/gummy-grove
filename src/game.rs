@@ -72,7 +72,7 @@ pub fn bt(k: Kind) -> &'static BearType { match k { Kind::Grunt => &GRUNT, Kind:
 const L_SPOT: [&str; 5] = ["CONTACT!", "THERE HE IS!", "CANDY THIEF, 12 O'CLOCK!", "WEAPONS FREE!", "GET THE BIG ONE!"];
 const L_HIT: [&str; 5] = ["OW! MY GELATIN!", "I'M HIT!", "MEDIC!", "THAT'LL LEAVE A DENT!", "RUDE!"];
 const L_DISARM: [&str; 5] = ["MY ARM!", "I NEEDED THAT!", "FINE. I'LL BITE.", "WHO NEEDS ARMS?!", "THAT WAS MY GOOD ARM!"];
-const L_ALLY: [&str; 5] = ["TEDDY, NOOO!", "MAN DOWN!", "HE WAS SO SWEET!", "THEY GOT GARY!", "AVENGE HIM!"];
+const L_ALLY: [&str; 5] = ["TEDDY, NOOO!", "MAN DOWN!", "HE WAS SO SWEET!", "AVENGE HIM!", "THEY GOT GARY!"];
 const L_RIFLE: [&str; 3] = ["SUPPRESSING FIRE!", "COVER ME!", "LIGHT HIM UP!"];
 const L_RPG: [&str; 3] = ["FIRE IN THE HOLE!", "ROCKET OUT!", "SAY CHEESE!"];
 const L_SNIPER: [&str; 3] = ["HOLD STILL...", "STEADY...", "ONE SHOT..."];
@@ -656,7 +656,7 @@ impl Game {
         if self.m.chain && self.player.rush > 0.0 { self.pending_booms.push(p + Vec3::Y * 0.9 * b.s); }
         self.missed(&b);
         if b.awake && chance(0.14) { self.bark_cd = 0.0; self.say(&b, pick(&L_DIE), true); }
-        else if !self.bears.is_empty() && chance(0.3) { let o = pick(&self.bears); if o.awake { self.say(&o, pick(&L_ALLY), false); } }
+        else if !self.bears.is_empty() && chance(0.3) { let (o, n) = (pick(&self.bears), if self.step().is_some() { 4 } else { 5 }); if o.awake { self.say(&o, pick(&L_ALLY[..n]), false); } } // where there is a roll call, they know that Gary is not there
         if b.kind == Kind::Sarge { self.debris.push(Debris { kind: DebrisKind::List, pos: p + Vec3::Y * 1.4, vel: v3(0.0, 5.0, 0.0), rot: v3(-PI / 2.0, 0.0, 0.3), w: Vec3::ZERO, life: 1e9, r: 0.06, s: b.s, shrink: 1.0, loot: Some(Loot::List) }); self.slow_t = self.slow_t.max(0.7); }
         if b.elite { if let Some(run) = self.run.as_mut() { run.killed += 1; let msg = format!("TARGET DOWN  {}/{}", run.killed, run.count); self.announce(&msg, 1); } }
         if b.kind == Kind::Boss { self.announce("THE KING IS JELLY", 1); self.slow_t = self.slow_t.max(1.2); }
