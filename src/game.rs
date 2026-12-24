@@ -120,7 +120,7 @@ pub struct Bear {
     pub kx: f32, pub kz: f32, pub cool: f32, pub seed: f32, pub minion_t: f32, pub elite: bool, pub armed: bool, pub melee: bool, pub head: bool,
     pub phase: f32, pub hop: f32, pub j: f32, pub jv: f32, pub flash: f32, pub kick: f32, pub lunge: f32, pub gy: f32, pub squash: Vec3, pub lean: f32, pub arm_x: f32, pub arm_l: f32, pub head_x: f32,
     pub die_t: f32, pub sun: f32, pub spin: f32, pub warhead: bool,
-    pub vy: f32, pub air: bool, way: Option<Way>, way_t: f32, idle_t: f32, last: Vec3,
+    pub vy: f32, pub air: bool, way: Option<Way>, way_t: f32, leap: f32, idle_t: f32, last: Vec3,
     pub awake: bool, pub tell: f32, pub line: &'static str, pub rank: u8, pub ticked: bool, home: f32, beat: [Vec3; 2], // before he notices you: see steps.rs
 }
 impl Bear {
@@ -133,7 +133,7 @@ impl Bear {
             kx: 0.0, kz: 0.0, cool: 0.6, seed: rr(0.0, 10.0), minion_t: 7.0, elite: false, armed: true, melee: t.melee, head: true,
             phase: rr(0.0, TAU), hop: rr(7.0, 9.0) / t.s.sqrt(), j: 0.0, jv: 0.0, flash: 0.0, kick: 0.0, lunge: 0.0, gy: 0.0, squash: Vec3::ONE, lean: 0.0, arm_x: 0.0, arm_l: 0.0, head_x: 0.0,
             die_t: 0.0, sun: 1.0, spin: 0.0, warhead: true,
-            vy: 0.0, air: false, way: None, way_t: rr(0.0, 0.2), idle_t: 0.0, last: Vec3::ZERO,
+            vy: 0.0, air: false, way: None, way_t: rr(0.0, 0.2), leap: 0.0, idle_t: 0.0, last: Vec3::ZERO,
             awake: true, tell: -1.0, line: "", rank: 0, ticked: false, home: 0.0, beat: [Vec3::ZERO; 2],
         }
     }
@@ -508,15 +508,15 @@ impl Game {
             if !b.awake { self.calm(&mut b, dt, dist, Vec2::new(dx, dz)); self.bears[i] = b; i += 1; continue; }
             // where it wants to be: straight at you, a comfortable distance away, or wherever the way to you leads
             let (mut mx, mut mz, mut sp, mut face) = (0.0, 0.0, b.speed, v3(dx, 0.0, dz)); let level = (pp.y - b.pos.y).abs() < 1.2;
-            let (rmin, rmax) = t.range; let hunt = if b.melee { !(b.los && level && dist < 9.0 && self.world.nav.spot(b.pos, false).is_some_and(|a| self.world.nav.straight(a, pp, false))) } else { !b.los || dist > rmax };
+            let (rmin, rmax) = t.range; b.leap -= dt; let leap = b.leap > 0.0 && b.way.is_some(); // nobody changes his mind halfway over a parapet
+            let hunt = leap || if b.melee { !(b.los && level && dist < 9.0 && self.world.nav.spot(b.pos, false).is_some_and(|a| self.world.nav.straight(a, pp, false))) } else { !b.los || dist > rmax };
             if hunt {
                 b.way_t -= dt;
-                if b.way_t <= 0.0 || b.way.is_some_and(|w| (w.to.x - b.pos.x).hypot(w.to.z - b.pos.z) < 0.35) { b.way_t = rr(0.25, 0.4); b.way = self.world.nav.way(b.pos, b.kind == Kind::Boss); }
+                if !leap && (b.way_t <= 0.0 || b.way.is_some_and(|w| (w.to.x - b.pos.x).hypot(w.to.z - b.pos.z) < 0.35)) { b.way_t = rr(0.25, 0.4); b.way = self.world.nav.way(b.pos, b.kind == Kind::Boss); }
                 if let Some(w) = b.way {
-                    let (ex, ez) = (w.to.x - b.pos.x, w.to.z - b.pos.z); let l = ex.hypot(ez).max(1e-4); mx = ex / l; mz = ez / l;
-                    if !b.los || b.melee { face = v3(mx, 0.0, mz); }
+                    let (ex, ez) = (w.to.x - b.pos.x, w.to.z - b.pos.z); let l = ex.hypot(ez); if l > 0.06 { mx = ex / l; mz = ez / l; if !b.los || b.melee { face = v3(mx, 0.0, mz); } }
                     if w.jump && !b.air && b.spawn >= 1.0 { // over the edge, or up onto it
-                        let up = w.to.y - b.pos.y; b.vy = if up > 0.0 { (52.0 * (up + 0.45)).sqrt() } else { 4.4 }; b.air = true; b.jv += 5.0;
+                        let up = w.to.y - b.pos.y; b.vy = if up > 0.0 { (52.0 * (up + 0.45)).sqrt() } else { 4.4 }; b.air = true; b.jv += 5.0; if !leap { b.leap = 1.4; }
                     }
                 }
             } else if b.melee {
@@ -543,7 +543,7 @@ impl Game {
             } else { b.stuck = (b.stuck - dt * 0.5).max(0.0); }
             // feet on the ground, or on the way to it
             let fl = self.world.floor_at(b.pos.x, b.pos.z, b.pos.y);
-            if b.air || b.pos.y > fl + STEP + 0.05 { b.vy -= 26.0 * dt; b.pos.y += b.vy * dt; b.air = b.pos.y > fl || b.vy > 0.0; if !b.air { b.jv += (b.vy * 0.5).max(-9.0); b.vy = 0.0; b.pos.y = fl; b.way_t = 0.0; } } else { b.pos.y = fl; b.vy = 0.0; }
+            if b.air || b.pos.y > fl + STEP + 0.05 { b.vy -= 26.0 * dt; b.pos.y += b.vy * dt; b.air = b.pos.y > fl || b.vy > 0.0; if !b.air { b.jv += (b.vy * 0.5).max(-9.0); b.vy = 0.0; b.pos.y = fl; b.way_t = 0.0; if b.way.is_some_and(|w| (fl - w.to.y).abs() < 0.7) { b.leap = 0.0; } } } else { b.pos.y = fl; b.vy = 0.0; }
             // lost somewhere, or off the edge of the world: come back another way
             if hunt && b.pos.distance_squared(b.last) < 0.36 { b.idle_t += dt; } else { b.idle_t = 0.0; b.last = b.pos; }
             if (b.idle_t > 7.0 && !b.los && dist > 9.0) || b.pos.y < -2.0 { b.pos = self.spawn_spot(b.kind); b.last = b.pos; b.idle_t = 0.0; b.spawn = 0.0; b.way = None; b.air = false; b.vy = 0.0; }

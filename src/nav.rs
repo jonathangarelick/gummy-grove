@@ -57,10 +57,10 @@ impl Nav {
         for c in 0..(W * W) as u32 { for _ in nav.start[c as usize]..nav.start[c as usize + 1] { nav.col.push(c); } }
         let links = rows(|j| { let mut v = Vec::new(); for i in 0..W { for n in nav.at(i, j) { v.push(nav.link(n, i, j)); } } v });
         nav.near = links.into_iter().flatten().collect();
-        for n in 0..nav.near.len() { for d in 0..8 { let m = nav.near[n][d]; if m != NONE && nav.near[m as usize][[2, 3, 0, 1, 6, 7, 4, 5][d]] != n as u32 { nav.near[n][d] = NONE; } } } // both ways or not at all
-        for n in 0..nav.near.len() { // no cutting corners
-            let l = nav.near[n]; for d in 4..8 { let (a, b) = [(0, 1), (1, 2), (2, 3), (3, 0)][d - 4]; if l[a] == NONE || l[b] == NONE { nav.near[n][d] = NONE; } }
-        }
+        let both = |near: &mut Vec<[u32; 8]>| for n in 0..near.len() { for d in 0..8 { let m = near[n][d]; if m != NONE && near[m as usize][[2, 3, 0, 1, 6, 7, 4, 5][d]] != n as u32 { near[n][d] = NONE; } } }; // both ways or not at all
+        both(&mut nav.near);
+        for l in &mut nav.near { for d in 4..8 { let (a, b) = [(0, 1), (1, 2), (2, 3), (3, 0)][d - 4]; if l[a] == NONE || l[b] == NONE { l[d] = NONE; } } } // no cutting corners
+        both(&mut nav.near);
         let jumps: Vec<(u32, u32, u16)> = rows(|j| { let mut v = Vec::new(); for i in 0..W { for n in nav.at(i, j) { nav.leaps(w, n, i, j, &mut v); } } v }).into_iter().flatten().collect();
         let n = nav.y.len();
         nav.out = index(n, jumps.clone()); nav.into = index(n, jumps.into_iter().map(|(a, b, c)| (b, a, c)).collect());
