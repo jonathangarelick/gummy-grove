@@ -383,6 +383,18 @@ fn beaches(rng: &mut Rng, k: &mut Kit, taken: &mut Taken) {
                 for q in -1..=1 { let x = q as f32 * w * 0.56; k.rect_xy(gloss(0x6a8498).night((rng.f() * 1.8 - 0.8).max(0.0)), x - w * 0.22, x + w * 0.22, y, y + 1.6, 6.02); }
                 if f > 0 { k.bx(gloss(0xfff6e4), w * 1.72, 0.9, 1.2, 0.0, y - 0.55, 6.5); }
             }
+            let mut dice = Rng(i as u32 * 7 + 3); // the town looks at the backs: a line at every floor, kitchens and bathrooms, the stairs up the middle
+            for (turn, half, out) in [(PI, w, 6.0), (PI / 2.0, 6.0, w), (-PI / 2.0, 6.0, w)] {
+                let old = k.push(Mat4::from_rotation_y(turn)); let n = (half / 1.6) as i32;
+                for f in 0..floors {
+                    let y = f as f32 * 3.0; k.rect_xy(gloss(0xfff6e4), -half, half, y + 0.05, y + 0.4, out + 0.04);
+                    for q in 0..n {
+                        let x = half * ((q as f32 + 0.5) / n as f32 * 2.0 - 1.0); let stairs = turn == PI && q == n / 2; let (hw, lo, hi) = if stairs { (0.7, 0.4, 3.05) } else if q % 2 == 0 { (0.75, 1.2, 2.6) } else { (0.45, 1.7, 2.6) };
+                        k.rect_xy(gloss(if stairs { 0x86a0ac } else { 0x5c7488 }).night((dice.f() * 1.8 - 0.8).max(0.0)), x - hw, x + hw, y + lo, y + hi, out + 0.05);
+                    }
+                }
+                k.pop(old);
+            }
             k.pop(old); taken.take(p.x, p.z, 8.0);
         }
     }
