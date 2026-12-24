@@ -509,13 +509,13 @@ impl Game {
             if !b.awake { self.calm(&mut b, dt, dist, Vec2::new(dx, dz)); self.bears[i] = b; i += 1; continue; }
             // where it wants to be: straight at you, a comfortable distance away, or wherever the way to you leads
             let (mut mx, mut mz, mut sp, mut face) = (0.0, 0.0, b.speed, v3(dx, 0.0, dz)); let level = (pp.y - b.pos.y).abs() < 1.2;
-            let (rmin, rmax) = t.range; b.leap -= dt; let leap = b.leap > 0.0 && b.way.is_some(); // nobody changes his mind halfway over a parapet
+            let (rmin, rmax) = t.range; b.leap -= dt; let leap = b.leap > 0.0 && b.way.is_some(); let mut land = f32::MAX; // nobody changes his mind halfway over a parapet
             let hunt = leap || if b.melee { !(b.los && level && dist < 9.0 && self.world.nav.spot(b.pos, false).is_some_and(|a| self.world.nav.straight(a, pp, false))) } else { !b.los || dist > rmax };
             if hunt {
                 b.way_t -= dt;
                 if !leap && (b.way_t <= 0.0 || b.way.is_some_and(|w| (w.to.x - b.pos.x).hypot(w.to.z - b.pos.z) < 0.35)) { b.way_t = rr(0.25, 0.4); b.way = self.world.nav.way(b.pos, b.kind == Kind::Boss); }
                 if let Some(w) = b.way {
-                    let (ex, ez) = (w.to.x - b.pos.x, w.to.z - b.pos.z); let l = ex.hypot(ez); if l > 0.06 { mx = ex / l; mz = ez / l; if !b.los || b.melee { face = v3(mx, 0.0, mz); } }
+                    let (ex, ez) = (w.to.x - b.pos.x, w.to.z - b.pos.z); let l = ex.hypot(ez); if b.air { land = l; } if l > 0.001 { mx = ex / l; mz = ez / l; if l > 0.06 && (!b.los || b.melee) { face = v3(mx, 0.0, mz); } }
                     if w.jump && !b.air && b.spawn >= 1.0 { // over the edge, or up onto it
                         let up = w.to.y - b.pos.y; b.vy = if up > 0.0 { (52.0 * (up + 0.45)).sqrt() } else { 4.4 }; b.air = true; b.jv += 5.0; if !leap { b.leap = 1.4; }
                     }
@@ -530,7 +530,7 @@ impl Game {
             if moving {
                 let (ux, uz) = (mx / ml, mz / ml);
                 // nobody walks backwards off a roof
-                if !hunt && !b.air && self.world.floor_at(b.pos.x + ux * 0.7, b.pos.z + uz * 0.7, b.pos.y) < b.pos.y - 0.6 { b.strafe = -b.strafe; } else { let v = if b.air { sp.max(3.4) } else { sp }; b.pos.x += ux * v * dt; b.pos.z += uz * v * dt; }
+                if !hunt && !b.air && self.world.floor_at(b.pos.x + ux * 0.7, b.pos.z + uz * 0.7, b.pos.y) < b.pos.y - 0.6 { b.strafe = -b.strafe; } else { let v = if b.air { sp.max(3.4).min(land / dt.max(1e-6)) } else { sp }; b.pos.x += ux * v * dt; b.pos.z += uz * v * dt; }
             }
             b.pos.x += b.kx * dt; b.pos.z += b.kz * dt;
             let kd = (-8.0 * dt).exp(); b.kx *= kd; b.kz *= kd;
