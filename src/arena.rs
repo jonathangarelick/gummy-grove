@@ -44,12 +44,14 @@ fn skin(k: &mut Kit, p: &[Vec<Vec3>], ring: bool, m: impl Fn(usize, usize) -> Ma
         let up = p[(r + 1).min(h - 1)][c] - p[r.max(1) - 1][c]; n.push(k.base.transform_vector3((p[r][b] - p[r][a]).normalize_or_zero().cross(up.normalize_or_zero())).normalize_or_zero().to_array());
     } }
     let wide = p.iter().map(|r| r.windows(2).map(|s| s[0].distance(s[1])).sum::<f32>()).fold(0.0, f32::max) / (w - 1) as f32; let mut v = 0.0;
+    // a row drawn together to a point ends in that very point, or one looks in between the patches
+    let tip: Vec<Option<Vec3>> = p.iter().map(|r| r.iter().all(|q| q.distance_squared(r[0]) < 2e-5).then(|| r[1..].iter().copied().sum::<Vec3>() / (w - 1) as f32)).collect();
     for r in 0..h - 1 {
         let step = (0..w).map(|c| p[r][c].distance(p[r + 1][c])).fold(0.0, f32::max); if step < 1e-4 { continue; }
         for c in 0..w - 1 {
             let mt = m(r, c); let b = k.m.v.len() as u32;
             for (i, j, t) in [(r, c, v), (r, c + 1, v), (r + 1, c + 1, v + step), (r + 1, c, v + step)] {
-                let (pos, uv) = (k.base.transform_point3(p[i][j]).to_array(), [j as f32 * wide * mt.tile, t * mt.tile]);
+                let (pos, uv) = (k.base.transform_point3(tip[i].unwrap_or(p[i][j])).to_array(), [j as f32 * wide * mt.tile, t * mt.tile]);
                 k.m.v.push(Vertex { pos, nrm: n[i * w + j], uv, color: mt.color, mat: [mt.layer, mt.rough, mt.metal, mt.emissive] });
             }
             if p[r][c].distance_squared(p[r][c + 1]) > 1e-5 { k.m.i.extend([b, b + 1, b + 2]); } if p[r + 1][c].distance_squared(p[r + 1][c + 1]) > 1e-5 { k.m.i.extend([b, b + 2, b + 3]); }
@@ -974,6 +976,8 @@ impl<'a> Walk<'_, 'a> {
         let on = |o: &Thing, q: Vec2| ((into(o.p, o.rot, q) - o.c).abs() - o.h).max_element() < 0.05;
         let good = |q: Vec2| (w.floor_at(q.x, q.y, y + 0.3) - y).abs() < 0.06 && !self.kept(q, y) && w.clear(q.x, q.y, 0.05, y + 0.15, y + t.tall) && !close.iter().any(|o| on(o, q));
         if !(0..=n[0]).all(|i| (0..=n[1]).all(|j| good(grid(i, j)))) { return false; }
+        // the grid steps over goal posts, lamp posts and table legs
+        if w.solids.iter().any(|s| s.r < 0.35 && s.y0 < y + t.tall && s.y1 > y + 0.15 && ((into(t.p, t.rot, v2(s.x, s.z)) - t.c).abs() - t.h).max_element() < s.r * 0.7) { return false; }
         let shuts = |&d: &Vec2| ((into(t.p, t.rot, d) - t.core.0).abs() - t.core.1).max(Vec2::ZERO).length() < 0.9;
         if self.doors.iter().any(shuts) || !self.ring(t, &close, 0.675) || !self.ring(t, &close, 0.41) { return false; }
         // whoever asks for the way to the middle of a cell must find a spot to stand on near it: on top, or beside

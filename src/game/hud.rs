@@ -68,6 +68,15 @@ impl Game {
         let (leaving, playing) = (self.leaving(), self.state == State::Playing); let intro = self.in_intro() || leaving;
         let gi = self.gi.min(self.guns.len() - 1);
         let g = &self.guns[gi];
+        // damage numbers and score pops
+        for f in &self.floats {
+            let k = f.t / f.life;
+            let Some((x, y, d)) = self.project(ui, f.pos + Vec3::Y * (0.35 + k * 1.1)) else { continue };
+            let a = ((1.0 - k) / 0.35).min(1.0);
+            let (col, size) = match f.cls { 1 => (SUN, 27.0), 2 => (MINT, 19.0), _ => (WHITE, 19.0) };
+            let size = size * (16.0 / d.max(8.0)).clamp(0.6, 1.2) * (1.0 + (1.0 - (f.t / 0.12).min(1.0)) * 0.5);
+            ui.label(x, y - size, size, fade(col, a), &f.text, 1);
+        }
         // speech bubbles over the bears
         for b in &self.bubbles {
             let Some((x, y, d)) = self.project(ui, b.pos + Vec3::Y * (2.25 * b.s + 0.15)) else { continue };
@@ -89,15 +98,6 @@ impl Game {
                 let (x, y, seen) = self.mark(ui, g); let a = if seen { ((d - 1.0) / 4.0).clamp(0.25, 1.0) } else { 0.8 };
                 ui.rect_rot(x, y, 15.0, 15.0, 0.785, 3.0, fade(INK, 0.7 * a)); ui.rect_rot(x, y, 10.0, 10.0, 0.785, 2.0, fade(SUN, a)); ui.label(x, y + 13.0, 12.0, fade(WHITE, a), &format!("{:.0} m", d), 1);
             }
-        }
-        // damage numbers and score pops
-        for f in &self.floats {
-            let k = f.t / f.life;
-            let Some((x, y, d)) = self.project(ui, f.pos + Vec3::Y * (0.35 + k * 1.1)) else { continue };
-            let a = ((1.0 - k) / 0.35).min(1.0);
-            let (col, size) = match f.cls { 1 => (SUN, 27.0), 2 => (MINT, 19.0), _ => (WHITE, 19.0) };
-            let size = size * (16.0 / d.max(8.0)).clamp(0.6, 1.2) * (1.0 + (1.0 - (f.t / 0.12).min(1.0)) * 0.5);
-            ui.label(x, y - size, size, fade(col, a), &f.text, 1);
         }
         // sniper scope
         if self.scoped {
@@ -222,7 +222,7 @@ impl Game {
                 ui.rect(cx - tw / 2.0 - 30.0, by - 28.0, 20.0, 20.0, 5.0, fade(WHITE, pulse));
                 ui.text_c(cx - tw / 2.0 - 20.0, by - 25.0, 14.0, INK, "F");
                 ui.label(cx - tw / 2.0, by - 25.0, 13.0, fade(SUN, pulse), "SUGAR RUSH READY", 0);
-            } else { ui.label(cx, by - 23.0, 11.5, if rush { SUN } else { fade(WHITE, 0.6) }, "SUGAR RUSH", 1); }
+            } else { ui.label(cx, by - 23.0, 11.5, if rush { SUN } else { fade(WHITE, 0.85) }, "SUGAR RUSH", 1); }
         }
         // ammo and weapons
         {

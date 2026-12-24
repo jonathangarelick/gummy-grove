@@ -120,7 +120,7 @@ fn green(k: &mut Kit, rng: &mut Rng, p: Vec3, r: f32, h: f32) {
             let c = gloss(rng.pick(&BLOOMS));
             for i in 0..9 {
                 let a = spin + i as f32 * 2.4; let d = dir(a, 1.6) * h * rng.r(0.6, 0.95); leaf(k, m.shade(rng.r(0.8, 1.2)), p, dir(a, 0.7) * h * 0.6, h * 0.24, 0.05); if i > 5 { continue; }
-                let q = p + d; tri(k, m, p, q + v3(0.008, 0.0, 0.008), q - v3(0.008, 0.0, 0.008)); let e = dir(a, 2.0) * 0.035;
+                let q = p + d; k.cyl(m, 0.011, 0.008, p, q, 3, false); let e = dir(a, 2.0) * 0.035;
                 let (s, t) = (e.any_orthonormal_vector() * 0.055, e.normalize().cross(e.any_orthonormal_vector()) * 0.055);
                 k.quad(c, q - s - t + e, q + s - t + e * 0.4, q + s + t + e, q - s + t + e * 0.4);
                 k.quad(c.shade(0.85), q - s * 1.35 + e, q - t * 1.35 + e * 0.3, q + s * 1.35 + e, q + t * 1.35 + e * 0.3);
@@ -1018,6 +1018,10 @@ impl Dress<'_> {
             let (h, hx, hy) = if let Some(u) = u {
                 let fu = &mut self.t.fronts[u]; let m = (fu.x0 + fu.x1) * 0.5; let y = fu.y0 + 0.08; fu.claim(m - sw * 0.5, m + sw * 0.5, y, y + sh); (u, m, y + sh * 0.5)
             } else { (f, xm, top + 0.06 + sh * 0.5) };
+            // where a neighbour covers an end of it, a smaller one, still standing on the same edge
+            let hid = |x: f32| self.below(self.t.fronts[h].at(x, hy, 0.3)).is_none(); let (mut a, mut b) = (hx - sw * 0.5, hx + sw * 0.5);
+            while b - a > 1.8 && hid(a) { a += 0.05; } while b - a > 1.8 && hid(b) { b -= 0.05; }
+            let (hx, hy, sw) = if hid(a) || hid(b) { (hx, hy, sw) } else { ((a + b) * 0.5, hy - (sw - b + a) * 0.5 / r.aspect, b - a) }; let sh = sw / r.aspect;
             let tilt = rng.r(-0.012, 0.012); let bulbs = rng.chance(0.5);
             self.on(h, hx, hy, 0.0, 0.0, |k| {
                 k.bxr(WOODP.shade(0.6), sw + 0.07, sh + 0.07, 0.05, 0.0, 0.0, 0.04, 0.0, 0.0, tilt);
@@ -1167,7 +1171,7 @@ impl Dress<'_> {
                 for i in 0..5 {
                     let t = i as f32 * 1.25 + a as f32; leaf(k, BLADE.tint(rng.pick(&GREENS)), p + Vec3::Y * 0.15, v3(t.cos() * 0.13, rng.r(-0.05, 0.2), t.sin().abs() * 0.15), 0.07, 0.05);
                 }
-                if rng.chance(0.5) { bead(k, gloss(rng.pick(&BLOOMS)), Vec3::splat(0.035), p + v3(rng.r(-0.05, 0.05), 0.3, 0.04), false); }
+                if rng.chance(0.5) { let c = gloss(rng.pick(&BLOOMS)); let q = p + v3(rng.r(-0.05, 0.05), 0.3, 0.04); k.cyl(BLADE.tint(GREENS[0]), 0.009, 0.007, p + Vec3::Y * 0.15, q, 3, false); bead(k, c, Vec3::splat(0.035), q, false); }
             }
         });
     }

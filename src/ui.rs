@@ -75,7 +75,7 @@ impl Ui {
         let w = self.text_w(t, size);
         let x0 = match align { 1 => x - w / 2.0, 2 => x - w, _ => x };
         let d = (size * 0.06).max(1.0);
-        self.text(x0, y + d, size, fade(INK, 0.75 * c[3] as f32 / 255.0), t);
+        for (dx, dy) in [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d)] { self.text(x0 + dx, y + dy, size, fade(INK, 0.6 * c[3] as f32 / 255.0), t); }
         self.text(x0, y, size, c, t);
     }
     /// Word-wrapped paragraph; returns its height.

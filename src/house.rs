@@ -30,7 +30,7 @@ pub const TILES: Mat = mat(L_TILES, 0xffffff, 0.0, 0.0);
 /// Portuguese pavement: waves of black and white stones.
 pub const MOSAIC: Mat = mat(L_MOSAIC, 0xffffff, 0.0, 0.0);
 /// Leaves, to be tinted.
-pub const LEAF: Mat = mat(L_LEAF, 0x5f8a3c, 0.0, 0.0).tile(1.0);
+pub const LEAF: Mat = mat(L_LEAF, 0x5f8a3c, 0.92, 0.0).tile(1.0);
 pub const BARK: Mat = mat(L_BARK, 0x8a7762, 0.0, 0.0);
 pub const PVC: Mat = mat(L_FLAT, 0xcfcabd, 0.45, 0.0);
 /// Sweets left in the sun: mint, custard, guava, bubble gum, cream, violet, caramel.

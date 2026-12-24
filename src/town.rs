@@ -297,6 +297,11 @@ impl Town {
             if l.under.is_some() && l.w * l.d == 1 { l.face = [1; 4]; for k in 0..4 { let c = self.cell(l.i as i32 + D4[k].0, l.j as i32 + D4[k].1); if c.kind.walkable() { for s in l.storeys.iter_mut() { s.off[k] = 0.12; } } } }
             self.lots[li] = l;
         }
+        for li in 0..self.lots.len() { // the roof next door may lie lower than the ground round this house: its walls go down to that
+            let l = &self.lots[li]; if l.under.is_some() { continue; }
+            let mut low = FAR; for k in 0..4 { for (i, j, _, _) in Self::edges(l, k) { for (a, b, _) in self.air(i, j, k) { low = low.min(a).min(b); } } }
+            let s = &mut self.lots[li].storeys[0]; s.y0 = s.y0.min(low);
+        }
     }
 
     /// The cells along side `k` of a lot, left to right as seen from outside, each with its left and right corner of the lattice.
@@ -448,7 +453,7 @@ impl Town {
                         let (lo, hi) = (gl.min(gr), gl.max(gr));
                         // a storey too low to stand in belongs to the one above it
                         let stub = |s: &Storey| hi > s.y0 - 0.01 && hi < s.y1 && s.y1.min(end) - hi < 2.2;
-                        if above.is_some_and(|a| a.off == s.off) && stub(s) && end > s.y1 { seen.push((s.y0, s.y1)); continue; }
+                        if above.is_some_and(|a| a.off == s.off) && stub(s) && end > s.y1 { seen.push((lo, s.y1)); continue; }
                         let y0 = if below.is_some_and(|b| b.off == s.off && stub(&b) && end > b.y1) { lo } else { lo.max(s.y0) }; let y1 = s.y1.min(end);
                         if y1 - y0 < 0.02 { continue; }
                         seen.push((y0, y1));
@@ -502,7 +507,7 @@ impl Town {
                 if Some(n) == first && !door { door = true; holes.push(Opening { x0: mid - 0.75, x1: mid + 0.75, y0: y, y1: y + 2.2, kind: Op::Hole }); }
                 else if outside && g.0.max(g.1) < y + 0.5 { holes.push(Opening { x0: mid - 0.8, x1: mid + 0.8, y0: y + 1.0, y1: y + 2.05, kind: Op::Hole }); }
                 let old = k.push(xf);
-                if outside { wall(k, &mut rng, out, None, x0, x1, g.0.min(g.1).min(y) - 0.25, y + ROOM_H, &holes, false, true, Stand { ground: (g.0, g.1), ..Default::default() }); }
+                if outside { wall(k, &mut rng, out, None, x0, x1, g.0.min(g.1).min(l.lo) - 0.25, y + ROOM_H, &holes, false, true, Stand { ground: (g.0, g.1), ..Default::default() }); }
                 k.pop(old);
                 // the same wall from inside, and the solid pieces round its holes
                 let t = 0.2; let (_, back) = along(b, a, 0.0); let old = k.push(back * Mat4::from_translation(v3(0.0, 0.0, t)));

@@ -490,7 +490,7 @@ fn furnish(s: &mut Site, top: &mut Top, n: usize, walls: &[usize]) {
     let tanks = if s.rng.chance(if fine { 0.15 } else { 0.4 }) { 0 } else if area >= 4 && s.rng.chance(0.2) { 2 } else { 1 };
     for _ in 0..tanks {
         let r = s.rng.r(0.64, 0.8); let h = if s.rng.chance(0.3) { s.rng.r(0.8, 1.4) } else { s.rng.r(0.16, 0.42) };
-        if let Some((p, yaw)) = top.edge(&mut s.rng, r * 2.1, r * 2.1, true, true) { s.put(p, yaw, |s| cistern(s, r, h, fine)); }
+        if let Some((p, yaw)) = top.edge(&mut s.rng, r * 2.1, r * 2.1, true, true) { if s.free(v2(p.x, p.z), r, p.y + 0.1, p.y + h + r) { s.put(p, yaw, |s| cistern(s, r, h, fine)); } }
     }
     let building = area >= 2 && s.rng.chance(if fine { 0.14 } else { 0.12 }); if building { next_floor(s, top, walls, fine); } else { rim(s, top, walls); }
     if area >= 2 && s.rng.chance(if fine { 0.25 } else { 0.12 }) {
@@ -699,7 +699,7 @@ fn pot(s: &mut Site) {
     for i in 0..6 {
         let a = i as f32 * 2.4 + s.rng.r(-0.4, 0.4); let d = v3(a.sin(), up * s.rng.r(0.6, 1.4), a.cos()).normalize(); let e = l * s.rng.r(0.7, 1.2);
         blade(s.k, g.shade(s.rng.r(0.75, 1.15)), v3(0.0, h - 0.01, 0.0), d, e, 0.09, e * 0.35, 2);
-        if let (Some(c), true) = (f, i % 2 == 0) { let q = v3(0.0, h + 0.04, 0.0) + d * e * 0.9; bloom(s.k, plastic(c), q, 0.05); }
+        if let (Some(c), true) = (f, i % 2 == 0) { let q = v3(0.0, h + 0.04, 0.0) + d * e * 0.9; s.k.cyl(g, 0.009, 0.006, v3(0.0, h - 0.02, 0.0), q, 3, false); bloom(s.k, plastic(c), q, 0.05); }
     }
 }
 const SOIL: Mat = mat(L_SAND, 0x6b4a34, 1.0, 0.0);

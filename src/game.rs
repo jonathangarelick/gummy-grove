@@ -593,7 +593,7 @@ impl Game {
     fn hit_bear(&mut self, i: usize, zone: Zone, dmg: f32, dir: Vec3, pos: Vec3, src: Src) {
         if src == Src::Shot { self.stats.hits += 1; }
         let mut b = self.bears[i];
-        b.jv += 7.0; b.seen = true; let easy = !b.awake && b.tell < 0.0; if !b.awake && b.line.is_empty() { b.line = pick(&L_HIT); }
+        b.jv += 7.0; b.seen = true; let easy = !b.awake && b.tell < 0.0; if !b.awake && b.line.is_empty() { b.line = if b.rank == steps::CHIEF { "EXCUSE ME! I AM READING!" } else { pick(&L_HIT) }; }
         let dl = dir.x.hypot(dir.z).max(1e-4);
         let k = match src { Src::Shot => 3.5, Src::Melee => 2.0, _ => 9.0 } / b.s;
         b.kx += dir.x / dl * k; b.kz += dir.z / dl * k;
@@ -1052,10 +1052,11 @@ impl Game {
             p.pos = was; for r in [0.4, 0.25, 0.1] { let mut q = limit(was + v3(p.vel.x, 0.0, p.vel.z) * dt); w.push_out(&mut q, r, was.y, tall); if fits(w, q) { p.pos = q; break; } }
             p.vel.y = 0.0; p.on_ground = true; self.step_off = off;
         }
-        // in the water, or five seconds of trying to get out of a hole: back to where you last stood properly
-        if p.on_ground && w.nav.spot(p.pos, false).is_some() { self.safe = p.pos; self.jam = (p.pos, 0.0); }
-        else if p.pos.y < WATER_Y - 1.0 || self.jam.1 > 5.0 { p.pos = self.safe; p.vel = Vec3::ZERO; self.jam = (p.pos, 0.0); }
-        else if (p.pos.x - self.jam.0.x).hypot(p.pos.z - self.jam.0.z) > 1.2 { self.jam = (p.pos, 0.0); } else if trying && (p.pos.x - was.x).hypot(p.pos.z - was.z) < dt * 1.5 { self.jam.1 += dt; }
+        // in the water, or five seconds of pushing without finding the way out of a hole: back to where you last stood properly
+        let (q, j) = (p.pos, &mut self.jam);
+        if p.on_ground && w.nav.spot(q, false).is_some() && w.clear(q.x, q.z, 0.2, q.y + 0.6, q.y + 1.0) { self.safe = q; *j = (q, 0.0); }
+        else if q.y < WATER_Y - 1.0 || j.1 > 5.0 { p.pos = self.safe; p.vel = Vec3::ZERO; *j = (self.safe, 0.0); }
+        else if (q.x - j.0.x).hypot(q.z - j.0.z) > 4.0 { *j = (q, 0.0); } else if trying && (q.x - was.x).hypot(q.z - was.z) < dt * 1.5 { j.1 += dt; }
     }
     fn update_gun(&mut self, dt: f32, rdt: f32, inp: &Input) {
         self.fire_cool -= dt;
@@ -1236,7 +1237,7 @@ impl Game {
     }
     fn draw_bear(&mut self, b: &Bear, glow: f32) {
         let pose = b.pose();
-        self.gummies.push(bear::gummy(&pose, lin(b.color), b.flash / 0.12 * 0.6, b.sun, glow));
+        self.gummies.push(bear::gummy(&pose, lin(b.color), b.flash / 0.12 * 0.6 / b.s.max(1.0).powi(2), b.sun, glow));
         let s = b.scale_now();
         self.spheres.push([v3(b.pos.x, b.pos.y + (b.gy + 0.85) * s, b.pos.z).extend(0.62 * s), (lin(b.color) * 0.85 + 0.05).extend(0.0)]);
         if b.head {
@@ -1333,7 +1334,8 @@ impl Game {
         for i in 0..self.sparks.len() { let s = self.sparks[i]; let k = (s.life / (s.max * 0.4)).min(1.0); if s.smoke { self.sprite(s.pos, s.size * (2.0 - k), s.color, 0.35 * k, 1.0, Vec3::ZERO); } else { self.sprite(s.pos, s.size * k * 2.2, s.color, 1.0, 0.0, Vec3::ZERO); } }
         for i in 0..self.beams.len() { let b = &self.beams[i]; let (a, d, r, c, al) = (b.a, b.b - b.a, b.r, b.color, b.t / b.max); self.sprite(a, r, c, al, 2.0, d); }
         for i in 0..self.booms.len() { let b = &self.booms[i]; let e = 1.0 - (1.0 - b.t).powi(3); let (p, r, c, al) = (b.pos, b.r * (0.4 + 0.9 * e), b.color, 1.0 - b.t); self.sprite(p, r, c, al, 0.0, Vec3::ZERO); self.sprite(p, r * 0.5, c * 2.0, al, 0.0, Vec3::ZERO); }
-        for i in 0..self.flashes.len() { let f = &self.flashes[i]; let (p, sz) = (f.pos, f.size); self.sprite(p, sz * 2.4, v3(6.0, 4.0, 1.4), 1.0, 0.0, Vec3::ZERO); }
+        for i in 0..self.flashes.len() { let f = &self.flashes[i]; let (p, sz) = (f.pos, f.size); let big = sz > 0.5 || p.distance_squared(self.cam_pos) < 4.0; // your own and the King's: a small core in a thin glow, or it hides what you shoot at
+            if big { self.sprite(p, sz * 2.0, v3(0.9, 0.55, 0.18), 1.0, 0.0, Vec3::ZERO); } self.sprite(p, sz * if big { 0.8 } else { 2.4 }, v3(6.0, 4.0, 1.4), 1.0, 0.0, Vec3::ZERO); }
         // parachute
         if self.chute_t > 0.0 && self.run.is_some() { let k = (self.chute_t / 1.8).min(1.0); let tilt = if self.intro.is_some() { 0.0 } else { (1.0 - k) * 1.2 }; self.draws.push(Draw { mesh: self.ids.chute, inst: Inst::new(Mat4::from_translation(self.chute_pos) * Mat4::from_rotation_x(tilt) * Mat4::from_scale(Vec3::splat(0.2 + 0.8 * k))) }); }
         // goo on the ground

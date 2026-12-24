@@ -81,7 +81,7 @@ impl Kit {
 
     /// Quad with explicit UVs (already in tiles: the material's tile factor is not applied twice by callers that pass atlas UVs).
     pub fn quad4(&mut self, mt: Mat, p: [Vec3; 4], uv: [Vec2; 4]) {
-        let n = (p[1] - p[0]).cross(p[3] - p[0]).normalize_or_zero();
+        let n = (p[2] - p[0]).cross(p[3] - p[1]).normalize_or_zero();
         let i = [self.v(&mt, p[0], n, uv[0]), self.v(&mt, p[1], n, uv[1]), self.v(&mt, p[2], n, uv[2]), self.v(&mt, p[3], n, uv[3])];
         self.tri(i[0], i[1], i[2]);
         self.tri(i[0], i[2], i[3]);

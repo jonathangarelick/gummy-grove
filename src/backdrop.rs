@@ -565,7 +565,7 @@ fn kiosk(k: &mut Kit, dk: &mut Kit, at: &Atlas) {
     k.cyl(CRATE, 0.07, 0.44, v3(0.0, 3.5, 0.0), v3(0.0, 4.75, 0.0), 12, false).ellipsoid(pink, v3(0.52, 0.46, 0.52), v3(0.0, 4.95, 0.0), 12, false)
         .ellipsoid(cream, v3(0.44, 0.4, 0.44), v3(0.05, 5.45, 0.0), 12, false).ellipsoid(mint, v3(0.34, 0.32, 0.34), v3(-0.02, 5.88, 0.03), 10, false)
         .ellipsoid(gloss(0xd8283c), v3(0.12, 0.12, 0.12), v3(0.0, 6.26, 0.02), 8, false);
-    k.bx(gloss(0x3a2a4a), 2.5, 0.62, 0.07, 0.0, 2.75, 2.42); decal(dk, at.signs[3], 0.0, 2.75, 2.46, 2.36, 0.54, 0xffffff, 1.0, 0.0, 0.6);
+    k.bx(gloss(0x3a2a4a), 2.5, 0.62, 0.07, 0.0, 3.0, 2.42); decal(dk, at.signs[3], 0.0, 3.0, 2.46, 2.36, 0.54, 0xffffff, 1.0, 0.0, 0.6);
 }
 /// A lobster pot: slats bent over a board, and dark net at the ends.
 fn pot(k: &mut Kit, rng: &mut Rng, p: Vec3, yaw: f32) {
@@ -603,8 +603,9 @@ fn quay(rng: &mut Rng, at: &Atlas, k: &mut Kit, dk: &mut Kit, solids: &mut Vec<S
         }
     }
     let old = k.push(Mat4::from_translation(v3(0.0, -1.885, r + 8.3)) * Mat4::from_rotation_x(0.2)); // the boat ramp
-    k.bx(CONC, 11.2, 0.4, 17.0, 0.0, 0.0, 0.0).quad(dark.tint(0x5c6a4c), v3(-5.05, 0.206, 8.4), v3(5.05, 0.206, 8.4), v3(5.05, 0.206, -6.9), v3(-5.05, 0.206, -6.9));
-    for q in [-5.33, 5.33] { k.bx(stone, 0.5, 0.56, 17.0, q, 0.12, 0.0); } k.pop(old);
+    k.bx(CONC, 11.2, 0.4, 27.0, 0.0, 0.0, 5.0).quad(dark.tint(0x5c6a4c), v3(-5.05, 0.206, 18.4), v3(5.05, 0.206, 18.4), v3(5.05, 0.206, -6.9), v3(-5.05, 0.206, -6.9));
+    for q in [-5.33, 5.33] { k.bx(stone, 0.5, 0.56, 27.0, q, 0.12, 5.0); } k.pop(old);
+    for s in [-5.55, 5.55] { k.quad(CONC, v3(s, SEABED - 0.2, r), v3(s, SEABED - 0.2, r + 26.0), v3(s, SEABED + 0.1, r + 24.6), v3(s, -0.2, r)); } // it stands on the sea bed
     for n in 0..7 { for side in [-1.0, 1.0] { // lamps on the wall, and between them palms in pairs with a bench to look out to sea from
         let a = side * (0.092 + n as f32 * 0.108); if n % 2 == 0 { lantern(k, lamps, on(a, 90.19, 0.44), a); continue; }
         for d in [-0.021, 0.021] { if (a + d - pier).abs() < 0.03 { continue; }
