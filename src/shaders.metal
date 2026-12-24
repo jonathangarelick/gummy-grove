@@ -42,9 +42,11 @@ constexpr sampler sLin(filter::linear, mip_filter::linear, address::clamp_to_edg
 
 // ───────────────────────── helpers ─────────────────────────
 static float hash21(float2 p) { p = fract(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// Its corners are drawn from whole numbers: worked out in fractions, fast math may round one corner two ways, and clouds and sea tear along the grid.
 static float vnoise(float2 p) {
-    float2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash21(i), hash21(i + float2(1, 0)), f.x), mix(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
+    float2 c = floor(p), f = p - c; f = f * f * (3.0 - 2.0 * f); const uint2 k = uint2(0x9E3779B1u, 0x85EBCA77u); uint2 a = uint2(int2(c)) * k, b = a + k;
+    uint4 h = uint4(a.x, b.x, a.x, b.x) ^ uint4(a.y, a.y, b.y, b.y); h = (h ^ (h >> 15u)) * 0x2C1B3C6Du; h ^= h >> 12u; float4 v = float4(h >> 8u) * (1.0 / 16777216.0);
+    return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
 }
 static float fbm(float2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s / 0.9375; }
 // Heaped clouds: a few big shapes with rounder and rounder bulges on them.
@@ -93,7 +95,7 @@ static float3 sky(float3 d, constant Globals& G, bool disc) {
         float2 off = float2(hash21(id + 17.7), hash21(id + 41.3)) * 0.6 + 0.2; float r = length(sp - id - off);
         c += moon * step(0.93, h) * (0.12 + big * big * 2.4) * (1.0 - smoothstep(0.0, 0.10 + 0.12 * big, r)) * mix(float3(1.0, 0.9, 0.78), float3(0.78, 0.88, 1.0), hash21(id + 9.2)) * saturate(d.y * 5.0) * 0.5;
     }
-    float2 uv = d.xz / (d.y + 0.24) * 1.7 + float2(5.5, 14.2) + G.camPos.w * float2(0.007, 0.003);
+    float2 uv = d.xz / (d.y + 0.24) * 1.7 + float2(-31.5, 4.3) + G.camPos.w * float2(0.007, 0.003);
     float n = puff(uv), cut = 0.86 - G.skyTop.w * 0.56, thick = saturate((n - cut) * 3.4);
     float cl = smoothstep(0.0, 0.2, thick) * smoothstep(0.015, 0.12, d.y);
     if (cl > 0.0) {
@@ -105,7 +107,7 @@ static float3 sky(float3 d, constant Globals& G, bool disc) {
         c += sun * (1.0 - moon) * (24.0 * smoothstep(0.99955, 0.99985, sd) + 0.6 * pow(sd, 900.0)) * (1.0 - cl);
         if (moon > 0.0 && sd > 0.999) {   // the moon, with its seas
             float3 t = normalize(cross(float3(0, 1, 0), G.sunDir.xyz)), b = cross(G.sunDir.xyz, t); float2 q = float2(dot(d, t), dot(d, b)) / 0.038;
-            float r = length(q), seas = fbm(q * 2.2 + 4.0) * 0.7 + fbm(q * 6.0) * 0.3;
+            float r = length(q), seas = fbm(q * 2.2 + float2(50.2, -58.1)) * 0.7 + fbm(q * 6.0 + float2(-51.1, 54.7)) * 0.3;
             c = mix(c, float3(1.0, 0.97, 0.88) * (1.3 - 0.55 * smoothstep(0.38, 0.62, seas)) * (1.0 - 0.25 * r * r), moon * (1.0 - smoothstep(0.95, 1.0, r)) * (1.0 - cl * 0.85));
         }
     }
