@@ -1,5 +1,5 @@
 //! How bears get about: every spot they can stand on, how the spots connect (walking, dropping, hopping up), and how far each one is from you.
-use crate::world::World;
+use crate::world::{World, ARENA_R, SPAWN};
 use glam::{Vec2, Vec3};
 
 /// Spacing of the spots, in metres.
@@ -18,6 +18,8 @@ const LEDGE: f32 = 0.68;
 /// What the King needs.
 const KING: (f32, f32) = (1.7, 6.2);
 const FAR: u16 = u16::MAX;
+/// What a climb costs on the way you are shown, in tenths of a metre: only where walking there takes much longer.
+const CLIMB: u16 = 250;
 
 /// Walking distance to the goal from every spot, in tenths of a metre, spread out a slice at a time (Dial's algorithm: a ring of buckets, one per distance).
 #[derive(Default)]
@@ -25,7 +27,7 @@ struct Field { d: Vec<u16>, next: Vec<u16>, ring: Vec<Vec<u32>>, at: u32, left: 
 
 #[derive(Default)]
 pub struct Nav {
-    start: Vec<u32>, y: Vec<f32>, col: Vec<u32>, near: Vec<[u32; 8]>,
+    start: Vec<u32>, y: Vec<f32>, col: Vec<u32>, near: Vec<[u32; 8]>, all: Vec<bool>, // the last: can one get there from the quay
     into: (Vec<u32>, Vec<(u32, u16)>), out: (Vec<u32>, Vec<(u32, u16)>), // jumps that end at, and begin at, each spot
     big: Vec<bool>, field: [Field; 3], // for bears, for the King, and for showing you the way
 }
@@ -49,7 +51,7 @@ fn index(n: usize, mut l: Vec<(u32, u32, u16)>) -> (Vec<u32>, Vec<(u32, u16)>) {
 impl Nav {
     pub fn build(w: &World) -> Nav {
         let mut nav = Nav::default();
-        let cols = rows(|j| { let (mut n, mut y, mut t) = (Vec::with_capacity(W as usize), Vec::new(), Vec::new()); for i in 0..W { w.floors(cx(i), cx(j), GIRTH, TALL, &mut t); n.push(t.len() as u32); y.extend_from_slice(&t); } (n, y) });
+        let cols = rows(|j| { let (mut n, mut y, mut t) = (Vec::with_capacity(W as usize), Vec::new(), Vec::new()); for i in 0..W { let (x, z, r) = (cx(i), cx(j), ARENA_R - 1.6); if x.abs() > r || z < -r || z > 58.0 && x.hypot(z) > r { n.push(0); continue; } w.floors(x, z, GIRTH, TALL, &mut t); n.push(t.len() as u32); y.extend_from_slice(&t); } (n, y) });
         nav.start.push(0);
         for (n, y) in cols { for c in n { nav.start.push(nav.start.last().unwrap() + c); } nav.y.extend(y); }
         for c in 0..(W * W) as u32 { for _ in nav.start[c as usize]..nav.start[c as usize + 1] { nav.col.push(c); } }
@@ -64,6 +66,8 @@ impl Nav {
         nav.out = index(n, jumps.clone()); nav.into = index(n, jumps.into_iter().map(|(a, b, c)| (b, a, c)).collect());
         nav.big = rows(|j| { let mut v = Vec::new(); for i in 0..W { for n in nav.at(i, j) { v.push(nav.near[n as usize].iter().all(|&m| m != NONE) && w.clear(cx(i), cx(j), KING.0, nav.y[n as usize] + 0.7, nav.y[n as usize] + KING.1)); } } v }).into_iter().flatten().collect();
         for f in &mut nav.field { f.d = vec![FAR; n]; f.next = vec![FAR; n]; f.ring = vec![Vec::new(); 256]; }
+        nav.all = vec![false; n]; let mut go: Vec<u32> = nav.spot(Vec3::new(SPAWN.0, 0.0, SPAWN.1), false).into_iter().collect();
+        while let Some(a) = go.pop() { let a = a as usize; if std::mem::replace(&mut nav.all[a], true) { continue; } go.extend(nav.near[a].iter().copied().filter(|&m| m != NONE)); go.extend(nav.out.1[nav.out.0[a] as usize..nav.out.0[a + 1] as usize].iter().map(|e| e.0)); }
         nav
     }
     fn at(&self, i: i32, j: i32) -> std::ops::Range<u32> { if i < 0 || j < 0 || i >= W || j >= W { return 0..0; } let c = (j * W + i) as usize; self.start[c]..self.start[c + 1] }
@@ -115,7 +119,7 @@ impl Nav {
             let mut seeds: Vec<(u32, u16)> = Vec::new();
             if let Some(n) = self.spot(goal, big) { if self.y[n as usize] > goal.y - 1.2 || big { seeds.push((n, 0)); } }
             // somewhere they cannot follow (or in mid-air): get as close as possible instead
-            let reach = if big { 24 } else if b == 2 && !seeds.is_empty() { -1 } else { 9 }; let (i, j) = (ci(goal.x), ci(goal.z));
+            let there = seeds.first().is_some_and(|s| b == 2 || self.all[s.0 as usize]); let reach = if big { 24 } else if there { -1 } else { 9 }; let (i, j) = (ci(goal.x), ci(goal.z));
             for c in -reach..=reach { for a in -reach..=reach { for n in self.at(i + a, j + c) { if big && !self.big[n as usize] { continue; } let h = (a as f32).hypot(c as f32) * 6.0; let dy = (self.y[n as usize] - goal.y).abs(); if h < reach as f32 * 6.0 { seeds.push((n, (h + dy * 25.0 + 60.0).min(250.0) as u16)); } } } }
             for (n, d) in seeds { if d < f.next[n as usize] { f.next[n as usize] = d; f.ring[(d % 256) as usize].push(n); f.left += 1; } }
         }
@@ -129,7 +133,7 @@ impl Nav {
             left -= 1;
             let mut go = |m: u32, c: u16| { let e = d.saturating_add(c); if e < f.next[m as usize] && e < FAR - 300 { f.next[m as usize] = e; f.ring[(e % 256) as usize].push(m); f.left += 1; } };
             for (k, &m) in self.near[n as usize].iter().enumerate() { if m != NONE && (!big || self.big[m as usize]) { go(m, if k < 4 { 6 } else { 9 }); } }
-            if !big { for e in &self.into.1[self.into.0[n as usize] as usize..self.into.0[n as usize + 1] as usize] { go(e.0, if b == 2 && self.y[e.0 as usize] < self.y[n as usize] { 250 } else { e.1 }); } }
+            if !big { for e in &self.into.1[self.into.0[n as usize] as usize..self.into.0[n as usize + 1] as usize] { go(e.0, if b == 2 && self.y[e.0 as usize] < self.y[n as usize] { CLIMB } else { e.1 }); } }
         }
         self.field[b] = f;
     }
@@ -164,14 +168,15 @@ impl Nav {
     }
     /// The next stretch of your way, spot by spot, and how many metres it is altogether.
     pub fn ahead(&self, from: Vec3, reach: f32) -> Option<(Vec<Vec3>, f32)> {
-        let f = &self.field[2].d; let mut n = self.spot(from, false)?; let far = f[n as usize]; if far == FAR { return None; }
-        let mut v = vec![self.pos(n)];
-        while ((far - f[n as usize]) as f32) < reach * 10.0 {
-            let jumps = self.out.1[self.out.0[n as usize] as usize..self.out.0[n as usize + 1] as usize].iter().map(|e| e.0);
-            let Some(m) = self.near[n as usize].iter().copied().filter(|&m| m != NONE).chain(jumps).min_by_key(|&m| f[m as usize]).filter(|&m| f[m as usize] < f[n as usize]) else { break };
-            n = m; v.push(self.pos(n));
+        let f = &self.field[2].d; let mut n = self.spot(from, false)?; if f[n as usize] == FAR { return None; }
+        let (mut v, mut far) = (vec![self.pos(n)], 0.0);
+        loop { // a jump only where it is part of the cheapest way; a climb is dear, but not far
+            let (at, y) = (f[n as usize], self.y[n as usize]);
+            let jumps = self.out.1[self.out.0[n as usize] as usize..self.out.0[n as usize + 1] as usize].iter().filter(|e| f[e.0 as usize].saturating_add(if self.y[e.0 as usize] > y { CLIMB } else { e.1 }) <= at).map(|e| e.0);
+            let Some(m) = self.near[n as usize].iter().copied().filter(|&m| m != NONE).chain(jumps).min_by_key(|&m| f[m as usize]).filter(|&m| f[m as usize] < at) else { break };
+            far += self.pos(m).distance(self.pos(n)); n = m; if far < reach { v.push(self.pos(n)); }
         }
-        Some((v, far as f32 * 0.1))
+        Some((v, far))
     }
     /// The whole way between two places, for anyone who is not after you.
     pub fn route(&self, from: Vec3, to: Vec3) -> Vec<Way> {

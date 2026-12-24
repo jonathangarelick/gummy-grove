@@ -202,7 +202,7 @@ impl World {
     /// The highest thing at (x, z) that someone with their feet at `feet` stands on or can step up to.
     pub fn floor_at(&self, x: f32, z: f32, feet: f32) -> f32 {
         let (q, mut f) = (v2(x, z), SEABED);
-        for &i in self.grid.cell(gi(x), gi(z)) { let c = &self.solids[i as usize]; if !c.top || c.high() <= f || feet < c.y1.min(c.y1 + c.rise) - STEP { continue; } if c.holds(q) { let t = c.top_at(q); if t > f && feet >= t - STEP { f = t; } } }
+        for &i in self.grid.cell(gi(x), gi(z)) { let c = &self.solids[i as usize]; if !c.top && c.r < 0.3 || c.high() <= f || feet < c.y1.min(c.y1 + c.rise) - STEP { continue; } if c.holds(q) { let t = c.top_at(q); if t > f && feet >= t - STEP { f = t; } } }
         f
     }
     /// The lowest thing overhead at (x, z) for a body whose feet are at `feet`.

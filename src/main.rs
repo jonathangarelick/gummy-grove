@@ -184,7 +184,7 @@ impl ApplicationHandler for App {
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
         match ev {
-            WindowEvent::CloseRequested => { if let Some(c) = &self.core { c.game.profile.save(); } el.exit(); }
+            WindowEvent::CloseRequested => { if let Some(c) = &mut self.core { c.game.pause(); c.game.profile.save(); } el.exit(); }
             WindowEvent::Resized(sz) => self.resize(sz.width, sz.height),
             WindowEvent::ScaleFactorChanged { .. } => { if let Some(w) = &self.window { let sz = w.inner_size(); self.resize(sz.width, sz.height); } }
             WindowEvent::Focused(false) => {

@@ -62,8 +62,10 @@ impl Game {
         let (eye, pp) = (self.cam_pos, self.player.pos); let w = &self.world; let sees = |p: Vec3| w.seg_blocked(eye, p) < 0.0; let straight = (g + Vec3::Y * 1.2, g.distance(pp));
         let (mut to, mut hidden) = (straight, 0);
         if straight.1 > 45.0 || !sees(straight.0) {
-            let Some((way, far)) = w.nav.ahead(pp, 45.0) else { if self.lead.is_none() { self.lead = Some(straight); } return }; // in mid-air: it stays where it was
-            to = (way[way.len().min(5) - 1] + Vec3::Y * 1.2, far);
+            let Some((mut way, far)) = w.nav.ahead(pp, 45.0) else { if self.lead.is_none() { self.lead = Some(straight); } return }; // in mid-air: it stays where it was
+            if let Some(k) = (1..way.len()).find(|&k| way[k].y - way[k - 1].y > 0.7) { way.truncate(k + 1); } // one climb at a time
+            let n = way.len(); let roofed = (3..=5).contains(&n) && way[n - 1].y - way[n - 2].y > 0.7 && w.ceil_at(pp.x, pp.z, pp.y) < way[n - 1].y + 0.5; // a ceiling between you and the ledge: first to where one can climb
+            to = (way[if roofed { n - 2 } else { n.min(5) - 1 }] + Vec3::Y * 1.2, far);
             for &p in way.iter().skip(4).step_by(2) { // as far as one can see and walk in a straight line
                 let q = p + Vec3::Y * 1.2; if sees(q) && w.way_blocked(pp + Vec3::Y * 0.7, p + Vec3::Y * 0.7) < 0.0 { to.0 = q; hidden = 0; } else { hidden += 1; if hidden > 2 { break; } }
             }
@@ -84,7 +86,7 @@ impl Game {
     pub(super) fn step_text(&self) -> String {
         let (Some(s), (gone, all)) = (self.step(), self.parade()) else { return String::new() }; let n = self.bears.iter().filter(|b| b.awake).count();
         let how = if n > 0 { format!("{n} LOOKING FOR YOU") } else if s.act == Do::Roll { format!("{gone} OF {all}") } else if s.act == Do::Flee { "THEY ARE COMING".into() } else { "NOBODY KNOWS YOU ARE HERE".into() };
-        let label = if s.act == Do::Roll && self.run.as_ref().is_some_and(|r| r.alarm) { "Pop them all" } else { s.label }; format!("{} · {how}", label.trim_end_matches('.').to_uppercase())
+        let label = if s.act != Do::Roll { s.label } else if self.run.as_ref().is_some_and(|r| r.alarm) { "Pop them all" } else if gone == all { "Now the sergeant" } else { s.label }; format!("{} · {how}", label.trim_end_matches('.').to_uppercase())
     }
 
     // ───────────────────────── noticing you ─────────────────────────
@@ -98,8 +100,9 @@ impl Game {
     fn alarm(&mut self) {
         for b in &mut self.bears { if b.rank > 0 && !b.awake { b.awake = true; b.seen = true; b.cool_t = rr(0.6, 1.8); } }
         let Some(run) = self.run.as_mut() else { return }; if run.alarm { return; }
-        run.alarm = true; run.roll.on = false;
-        self.audio.whistle(); self.announce("THEY NOTICED", 0); self.radio_q.clear(); self.radio.1 = self.radio.1.min(0.3); self.radio_q.push("He noticed. New plan, Agent: all of them at once.");
+        run.alarm = true; run.roll.on = false; let (gone, all) = self.parade(); let last = gone == all; // nobody left but the one with the list
+        self.audio.whistle(); self.announce(if last { "HE NOTICED" } else { "THEY NOTICED" }, 0); self.radio_q.clear(); self.radio.1 = self.radio.1.min(0.3);
+        self.radio_q.push(if last { "He noticed. He is also the last one there, Agent. Take your time." } else { "They noticed. New plan, Agent: all of them at once." });
     }
     /// Somebody popped. Whoever stood near him wonders. The row looks straight ahead, because that is an order.
     pub(super) fn missed(&mut self, gone: &Bear) {
@@ -185,8 +188,9 @@ impl Game {
     // ───────────────────────── one place after another ─────────────────────────
     /// Can you look down on the whole row and on the one with the list from where you stand?
     fn overlook(&self) -> bool {
-        let (Some(p), eye) = (self.run.as_ref().and_then(|r| r.plan?.parade), self.cam_pos) else { return false };
-        self.player.on_ground && [p.row[0], p.row[1], p.chief].iter().all(|&at| { let q = self.place(at, false); eye.y > q.y + 4.0 && q.distance(eye) < 45.0 && self.world.seg_blocked(eye, q + Vec3::Y * 1.2) < 0.0 })
+        let (Some(p), eye) = (self.run.as_ref().and_then(|r| r.plan?.parade), self.cam_pos) else { return false }; let on = self.run.as_ref().is_some_and(|r| r.roll.on);
+        let see = |&at: &At| { let q = self.place(at, false); (on || eye.y > q.y + 4.0) && q.distance(eye) < 45.0 && self.world.seg_blocked(eye, q + Vec3::Y * 1.2) < 0.0 }; let all = [p.row[0], p.row[1], p.chief];
+        self.player.on_ground && if on { all.iter().any(see) } else { all.iter().all(see) } // once he has begun to read, the edge of the pitch will do
     }
     pub(super) fn update_steps(&mut self, dt: f32) {
         self.gossip(dt); self.roll_call(dt); self.lead(dt); let view = self.step().is_some_and(|s| s.roof) && self.overlook();
@@ -194,17 +198,19 @@ impl Game {
         let Some(run) = self.run.as_mut() else { return }; let Some(plan) = run.plan else { return };
         if let Some(i) = plan.steps.iter().position(|s| s.act == Do::Roll) { if run.step < i && (run.alarm || !left) { run.step = i; } } // no point in sneaking up on them now
         let (s, g) = (&plan.steps[run.step], run.goals[run.step]);
-        let near = view || (pp.x - g.x).hypot(pp.z - g.z) < s.r && (pp.y - g.y).abs() < 1.6 && self.player.on_ground; // any roof with a view will do
+        let past = s.act == Do::Reach && !s.roof && self.player.on_ground && pp.y > g.y + 1.4; // there is more than one way up the hill
+        let near = view || past || (pp.x - g.x).hypot(pp.z - g.z) < s.r && (pp.y - g.y).abs() < 1.6 && self.player.on_ground; // any roof with a view will do
         if s.act == Do::Flee {
             run.spawn_t -= dt;
             if run.spawn_t <= 0.0 && awake < plan.chase.0 && run.spawned < plan.chase.1 { run.spawn_t = if run.spawned < 3 { 0.1 } else { rr(1.0, 2.2) }; run.spawned += 1; let k = weighted(plan.chase.2); self.spawn_bear(k, None, false); return; }
         }
-        let done = match s.act { Do::Reach | Do::Flee => near, Do::Roll => !left, Do::Take => run.list, Do::Wait(t, far) => { run.hold += dt; run.hold > t || run.goals[run.step - 1].distance(pp) > far } };
+        let done = match s.act { Do::Reach | Do::Flee => near, Do::Roll => !left, Do::Take => run.list, Do::Wait(t, far) => { run.hold += dt; run.hold > t || run.goals[run.step - 1].distance(pp) > far && self.radio_q.is_empty() && self.radio.1 < 2.0 } }; // not before HQ has read it out
         if !done { return; }
+        if s.act == Do::Take { run.goals[run.step] = pp; } // he may have come a long way after you
         run.step += 1; run.hold = 0.0;
         let Some(s) = plan.steps.get(run.step) else { self.complete(); return };
         if s.act == Do::Flee { run.spawn_t = 0.8; run.spawned = 0; }
-        self.radio_q.clear(); self.radio.1 = self.radio.1.min(0.3); self.radio_q.extend(s.radio);
+        if s.act != Do::Reach { self.radio_q.clear(); self.radio.1 = self.radio.1.min(0.3); } self.radio_q.extend(s.radio); // on the way there HQ may finish a sentence
         if s.act == Do::Flee { self.audio.whistle(); self.announce("NOW THEY KNOW", 0); self.wake(pp, 1e4); self.note = self.note.min(0.4); } else { self.audio.next(); }
         self.lead_t = 0.0; self.checkpoint();
     }
@@ -227,7 +233,7 @@ impl Game {
             self.bears[i] = b;
         }
         if let Some(r) = self.run.as_mut() { r.step = s.step; r.hold = 0.0; r.alarm = s.alarm; r.talk = s.talk; r.roll = Roll::default(); r.list = s.got; r.spawned = 0; r.spawn_t = 1.5; r.tries += 1; }
-        self.state = State::Playing; self.cut = true; self.note = 0.0; self.lead = None; self.show_card("One more time", steps[s.step].label, ""); self.audio.music(0.2); self.audio.muffle(false); self.muffled = false;
+        self.state = State::Playing; self.cut = true; self.note = 0.0; self.lead = None; self.show_card("One more time", steps[s.step].label, ""); self.radio_q.extend(steps[s.step].radio); if matches!(steps[s.step].act, Do::Wait(..)) { self.note = 13.0; } self.audio.music(0.2); self.audio.muffle(false); self.muffled = false;
         true
     }
     /// Is this one of those missions, and are you on your way out?

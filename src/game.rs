@@ -208,7 +208,7 @@ pub struct Game {
     pub player: Player, pub run: Option<Run>, pub results: Option<Results>, pub stats: Stats,
     pub score: u32, pub wave: u32, tokens: u32, pub combo: u32, pub combo_t: f32, hitstop: f32, slow_t: f32, ts_w: f32, ts_p: f32, pub trauma: f32, pub hurt_flash: f32, pub hp_ghost: f32, pub clock: f32,
     kick_pitch: f32, kick_yaw: f32, land_dip: f32, bob_t: f32, roll: f32, turn_v: f32, step_off: f32, pub sprint_k: f32, pub slide_k: f32, slide_t: f32, melee_t: f32, chute_t: f32, chute_pos: Vec3, dead_t: f32, menu_t: f32, heart_t: f32, muffled: bool,
-    safe: Vec3, mantle: Option<Mantle>, intro: Option<Intro>, pub near_pick: Option<usize>,
+    safe: Vec3, jam: (Vec3, f32), mantle: Option<Mantle>, intro: Option<Intro>, pub near_pick: Option<usize>,
     pub guns: Vec<Gun>, pub gi: usize, last_gi: usize, sw_t: f32, sw_to: Option<usize>, pub reload_t: f32, fire_cool: f32, pub ads_t: f32, recoil: f32, pump_t: f32, sway_x: f32, sway_y: f32, pub cross_bloom: f32, barrel_spin: f32,
     bark_cd: f32, chain_n: u32, chain_t: f32, next_id: u32, rush_fx: f32,
     pub bears: Vec<Bear>, dying: Vec<Bear>, props: Vec<Bear>, shots: Vec<Shot>, pub ebullets: Vec<EBullet>, bits: Vec<Bit>, pub debris: Vec<Debris>, chunks: Vec<Chunk>, sparks: Vec<Spark>, splats: Vec<Splat>, beams: Vec<Beam>, booms: Vec<Boom>, flashes: Vec<Flash>, lights_tmp: Vec<TempLight>, pending_booms: Vec<Vec3>,
@@ -238,7 +238,7 @@ impl Game {
             player: Player { pos: Vec3::ZERO, vel: Vec3::ZERO, yaw: 0.0, pitch: 0.0, hp: 100.0, armor: 0.0, h: 1.7, on_ground: true, crouch: false, iframes: 0.0, sugar: 0.0, rush: 0.0, dash: 2.0 },
             run: None, results: None, stats: Stats::default(), score: 0, wave: 0, tokens: 0, combo: 0, combo_t: 0.0, hitstop: 0.0, slow_t: 0.0, ts_w: 1.0, ts_p: 1.0, trauma: 0.0, hurt_flash: 0.0, hp_ghost: 1.0, clock: 0.0,
             kick_pitch: 0.0, kick_yaw: 0.0, land_dip: 0.0, bob_t: 0.0, roll: 0.0, turn_v: 0.0, step_off: 0.0, sprint_k: 0.0, slide_k: 0.0, slide_t: 0.0, melee_t: 0.0, chute_t: 0.0, chute_pos: Vec3::ZERO, dead_t: 0.0, menu_t: 0.0, heart_t: 0.0, muffled: false,
-            safe: Vec3::ZERO, mantle: None, intro: None, near_pick: None, guns: base_guns(), gi: 0, last_gi: 0, sw_t: 1.0, sw_to: None, reload_t: 0.0, fire_cool: 0.0, ads_t: 0.0, recoil: 0.0, pump_t: 0.0, sway_x: 0.0, sway_y: 0.0, cross_bloom: 0.0, barrel_spin: 0.0,
+            safe: Vec3::ZERO, jam: (Vec3::ZERO, 0.0), mantle: None, intro: None, near_pick: None, guns: base_guns(), gi: 0, last_gi: 0, sw_t: 1.0, sw_to: None, reload_t: 0.0, fire_cool: 0.0, ads_t: 0.0, recoil: 0.0, pump_t: 0.0, sway_x: 0.0, sway_y: 0.0, cross_bloom: 0.0, barrel_spin: 0.0,
             bark_cd: 0.0, chain_n: 0, chain_t: 0.0, next_id: 1, rush_fx: 0.0,
             bears: Vec::new(), dying: Vec::new(), props: Vec::new(), shots: Vec::new(), ebullets: Vec::new(), bits: Vec::new(), debris: Vec::new(), chunks: Vec::new(), sparks: Vec::new(), splats: Vec::new(), beams: Vec::new(), booms: Vec::new(), flashes: Vec::new(), lights_tmp: Vec::new(), pending_booms: Vec::new(),
             floats: Vec::new(), bubbles: Vec::new(), feed: Vec::new(), announce: (String::new(), 0, 9.0), card: (String::new(), String::new(), String::new(), 0.0), radio_q: Vec::new(), radio: ("", 0.0), hit_mark: (9.0, false, false), dmg_dirs: Vec::new(), note: 0.0, lead: None, lead_t: 0.0,
@@ -415,8 +415,8 @@ impl Game {
     /// Somewhere a bear could come from: far enough to walk, out of your sight if at all possible. Marksmen look for a place with a view.
     fn spawn_spot(&self, kind: Kind) -> Vec3 {
         let (pp, big) = (self.player.pos, kind == Kind::Boss); let eye = pp + Vec3::Y * 1.4; let (lo, hi) = if big { (12.0, 70.0) } else { (22.0, 52.0) };
-        let mut best = (f32::MIN, v3(SPAWN.0, 0.0, SPAWN.1 - 25.0)); let home = self.goal().map(|g| (g, g.distance(pp))); // on your way out they come from ahead
-        for _ in 0..400 {
+        let mut best = (f32::MIN, v3(SPAWN.0, 0.0, SPAWN.1)); let home = self.goal().map(|g| (g, g.distance(pp))); // on your way out they come from ahead
+        for _ in 0..if big { 6000 } else { 400 } { // few places are wide enough for the King
             let Some(p) = self.world.nav.random(rnd(), lo, hi, big) else { continue };
             let d = (p.x - pp.x).hypot(p.z - pp.z); if d < 12.0 || (self.bears.iter().any(|b| b.pos.distance_squared(p) < 4.0)) { continue; }
             let sight = self.world.seg_blocked(p + Vec3::Y * 1.5, eye) < 0.0;
@@ -506,7 +506,7 @@ impl Game {
             if !b.awake { self.calm(&mut b, dt, dist, Vec2::new(dx, dz)); self.bears[i] = b; i += 1; continue; }
             // where it wants to be: straight at you, a comfortable distance away, or wherever the way to you leads
             let (mut mx, mut mz, mut sp, mut face) = (0.0, 0.0, b.speed, v3(dx, 0.0, dz)); let level = (pp.y - b.pos.y).abs() < 1.2;
-            let (rmin, rmax) = t.range; let hunt = if b.melee { !(b.los && level && dist < 9.0) } else { !b.los || dist > rmax };
+            let (rmin, rmax) = t.range; let hunt = if b.melee { !(b.los && level && dist < 9.0 && self.world.nav.spot(b.pos, false).is_some_and(|a| self.world.nav.straight(a, pp, false))) } else { !b.los || dist > rmax };
             if hunt {
                 b.way_t -= dt;
                 if b.way_t <= 0.0 || b.way.is_some_and(|w| (w.to.x - b.pos.x).hypot(w.to.z - b.pos.z) < 0.35) { b.way_t = rr(0.25, 0.4); b.way = self.world.nav.way(b.pos, b.kind == Kind::Boss); }
@@ -514,7 +514,7 @@ impl Game {
                     let (ex, ez) = (w.to.x - b.pos.x, w.to.z - b.pos.z); let l = ex.hypot(ez).max(1e-4); mx = ex / l; mz = ez / l;
                     if !b.los || b.melee { face = v3(mx, 0.0, mz); }
                     if w.jump && !b.air && b.spawn >= 1.0 { // over the edge, or up onto it
-                        let up = w.to.y - b.pos.y; b.vy = if up > 0.0 { (52.0 * (up + 0.45)).sqrt() } else { 3.5 }; b.air = true; b.jv += 5.0;
+                        let up = w.to.y - b.pos.y; b.vy = if up > 0.0 { (52.0 * (up + 0.45)).sqrt() } else { 4.4 }; b.air = true; b.jv += 5.0;
                     }
                 }
             } else if b.melee {
@@ -702,6 +702,7 @@ impl Game {
             d.vel.y -= 26.0 * dt; d.pos += d.vel * dt; d.rot += d.w * dt;
             let fl = self.world.floor_at(d.pos.x, d.pos.z, d.pos.y + 0.4) + d.r;
             if d.pos.y < fl { d.pos.y = fl; d.vel.y *= -0.42; d.vel.x *= 0.6; d.vel.z *= 0.6; d.w *= 0.55; }
+            if d.loot == Some(Loot::List) && d.pos.y < WATER_Y { d.pos = self.safe + Vec3::Y; d.vel = Vec3::ZERO; } // the one thing that must not sink: it washes up at your feet
             d.life -= dt;
             if d.life < 0.4 { d.shrink = (d.shrink * (1.0 - dt * 6.0)).max(0.0); }
             if let Some(l) = d.loot { let dd = (d.pos.x - pp.x).hypot(d.pos.z - pp.z) * if l == Loot::List { 0.6 } else { 1.0 }; if dd < best && (pp.y - d.pos.y).abs() < 2.6 { best = dd; self.near_pick = Some(i); } }
@@ -929,7 +930,7 @@ impl Game {
         self.audio.music(0.15); self.audio.muffle(false); self.muffled = false;
     }
     pub fn to_menu(&mut self) {
-        self.clear_all(); self.run = None; self.intro = None; self.pal = palette("morning");
+        self.clear_all(); self.run = None; self.intro = None; self.hurt_flash = 0.0; self.pal = palette("morning");
         self.world.build_arena(&self.atlas, 1, &[]); self.world_dirty = true; self.cut = true;
         let kinds = [Kind::Rifle, Kind::Grunt, Kind::Shield, Kind::Rpg, Kind::Sniper, Kind::Knife, Kind::Rifle, Kind::Grunt];
         for (i, k) in kinds.iter().enumerate() {
@@ -948,7 +949,11 @@ impl Game {
         for g in self.guns.iter_mut() { if g.loot.is_none() { g.ammo = g.clip; } }
         if self.hunted() { let b = pick(&self.bears); if b.awake { self.say(&b, pick(&L_RUSH), true); } }
     }
-    pub fn pause(&mut self) { if self.state != State::Playing { return; } self.state = State::Paused; self.screens = vec![Screen::Pause]; self.want_capture = false; self.audio.muffle(true); }
+    /// Also when the window closes or loses the keyboard: a run you have won is won, and one more try waits for you.
+    pub fn pause(&mut self) {
+        if self.state == State::Dead { self.reload_step(); } if self.state != State::Playing { return; } if self.run.as_ref().is_some_and(|r| r.done) { self.finish_run(true); return; }
+        self.state = State::Paused; self.screens = vec![Screen::Pause]; self.want_capture = false; self.audio.muffle(true);
+    }
     pub fn resume(&mut self) { if self.state != State::Paused { return; } self.state = State::Playing; self.screens.clear(); self.want_capture = true; self.audio.muffle(self.player.rush > 0.0); }
     pub fn skip_intro(&mut self) { if let Some(i) = self.intro.as_mut() { i.t = i.t.max(i.dur * 0.94); self.card.3 = self.card.3.min(1.5); } }
     pub fn in_intro(&self) -> bool { self.intro.is_some() }
@@ -993,38 +998,11 @@ impl Game {
                 p.vel.x += (wx * speed - p.vel.x) * acc; p.vel.z += (wz * speed - p.vel.z) * acc;
             }
             if inp.hit(Space) && p.on_ground { p.vel.y = 8.8; p.on_ground = false; self.slide_t = 0.0; self.audio.jump(); }
-            p.vel.y -= 30.0 * dt;
-            let (was_air, vy0, y_prev, x_prev) = (!p.on_ground, p.vel.y, p.pos.y, p.pos);
-            p.pos += p.vel * dt;
-            let (feet, tall) = (p.pos.y, p.h + 0.08);
-            self.world.push_out(&mut p.pos, 0.4, feet, tall);
-            if p.vel.y > 0.0 { let over = self.world.ceil_at(p.pos.x, p.pos.z, feet) - tall; if p.pos.y > over { p.pos.y = over; p.vel.y = 0.0; } }
-            if let Some(hi) = self.world.last_hit { // pushing into something climbable: grab the edge
-                let hit = self.world.solids[hi];
-                if hit.top && wl > 0.0 && (was_air || inp.key(Space)) {
-                    let (tx, tz) = (p.pos.x + wx * 1.0, p.pos.z + wz * 1.0); let edge = hit.top_at(Vec2::new(tx, tz)); let dh = edge - p.pos.y;
-                    if dh > 0.42 && dh < 2.5 {
-                        let top = self.world.floor_at(tx, tz, edge + 0.01);
-                        if top >= edge - 0.6 && top > p.pos.y + 0.3 && self.world.clear(tx, tz, 0.3, top + 0.5, top + 1.5) && self.world.clear(p.pos.x, p.pos.z, 0.3, p.pos.y + 0.5, top + 1.5) { self.mantle = Some(Mantle { t: 0.0, dur: 0.26 + dh * 0.13, from: p.pos, to: v3(tx, top, tz) }); self.slide_t = 0.0; self.audio.mantle(); }
-                    }
-                }
-            }
-            let (d, lim) = (p.pos.x.hypot(p.pos.z), ARENA_R - 1.6);
-            if p.pos.z > 58.0 && d > lim { p.pos.x *= lim / d; p.pos.z *= lim / d; }
-            p.pos.x = p.pos.x.clamp(-lim, lim); p.pos.z = p.pos.z.max(-lim);
-            let fl = self.world.floor_at(p.pos.x, p.pos.z, p.pos.y);
-            if p.pos.y <= fl || (!was_air && p.vel.y <= 0.0 && p.pos.y - fl < 0.45) { // on the ground, also when it falls away under your feet
-                let (rise, run) = (fl - y_prev, (p.pos.x - x_prev.x).hypot(p.pos.z - x_prev.z));
-                if !was_air && rise.abs() > run * 0.7 + 0.04 { self.step_off -= rise; } // a step, not a slope: ease the camera instead of popping
-                p.pos.y = fl;
-                if was_air && vy0 < -7.0 { self.land_dip = (vy0 * 0.014).clamp(-0.32, 0.0); self.trauma = (self.trauma + 0.08).min(1.0); self.audio.land(); }
-                p.vel.y = 0.0; p.on_ground = true;
-            } else if p.pos.y > fl + 0.05 { p.on_ground = false; }
-            if p.on_ground { self.safe = p.pos; } else if p.pos.y < WATER_Y - 1.0 { p.pos = self.safe; p.vel = Vec3::ZERO; }
+            let n = (dt * 59.0).ceil().max(1.0); for _ in 0..n as u32 { if self.mantle.is_none() { self.travel(dt / n, wx, wz, inp.key(Space)); } } // a slow picture is walked in several steps
         }
         let p = &mut self.player;
-        p.iframes -= dt;
-        p.h = damp(p.h, if self.slide_t > 0.0 { 0.85 } else if p.crouch { 1.12 } else { 1.7 }, 12.0, rdt);
+        p.iframes -= dt; let low = self.world.ceil_at(p.pos.x, p.pos.z, p.pos.y) < p.pos.y + 1.76; // on a table, say
+        p.h = damp(p.h, if self.slide_t > 0.0 { 0.85 } else if p.crouch || low { 1.12 } else { 1.7 }, 12.0, rdt);
         self.sprint_k = damp(self.sprint_k, if sprinting { 1.0 } else { 0.0 }, 10.0, rdt); self.slide_k = damp(self.slide_k, if self.slide_t > 0.0 { 1.0 } else { 0.0 }, 12.0, rdt);
         let moving = if p.on_ground && self.slide_t <= 0.0 && self.mantle.is_none() { p.vel.x.hypot(p.vel.z) } else { 0.0 };
         let prev_bob = self.bob_t;
@@ -1042,6 +1020,42 @@ impl Game {
         self.fov = damp(self.fov, fov, 12.0, rdt);
         let q = Quat::from_euler(EulerRot::YXZ, self.cam_rot.y, self.cam_rot.x, self.cam_rot.z);
         self.cam_fwd = q * Vec3::NEG_Z; self.cam_right = q * Vec3::X; self.cam_up = q * Vec3::Y;
+    }
+    /// One short step of your body: falling, the edge of the world, ceilings, walls, ledges and floors.
+    fn travel(&mut self, dt: f32, wx: f32, wz: f32, reach: bool) {
+        let (w, p, off) = (&mut self.world, &mut self.player, self.step_off); let trying = wx != 0.0 || wz != 0.0;
+        p.vel.y -= 30.0 * dt;
+        let (was_air, vy0, was) = (!p.on_ground, p.vel.y, p.pos);
+        let limit = |q: Vec3| { let lim = ARENA_R - 1.6; v3(q.x.clamp(-lim, lim), q.y, q.z.clamp(-lim, (lim * lim - q.x * q.x).max(0.0).sqrt().max(58.0))) }; // round along the quay, straight everywhere else
+        p.pos = limit(p.pos + p.vel * dt);
+        let (over, mut tall) = (w.ceil_at(p.pos.x, p.pos.z, p.pos.y.max(was.y - STEP)), p.h + 0.08);
+        if p.vel.y > 0.0 && p.pos.y > over - tall { p.pos.y = (over - tall).max(was.y); p.vel.y = 0.0; } // the head first: what is above you is a ceiling, not a wall that throws you out
+        let feet = p.pos.y.max(was.y - STEP); tall = tall.min(over - feet - 0.01); // and however far you fall in one step, a floor is a floor
+        w.push_out(&mut p.pos, 0.4, feet, tall);
+        if w.last_hit.is_some() && trying && (was_air || reach) { // pushing into something with a ledge: grab the edge
+            let (tx, tz) = (p.pos.x + wx, p.pos.z + wz); let top = w.floor_at(tx, tz, p.pos.y + 2.49 - STEP); let (dh, to) = (top - p.pos.y, v3(tx, top, tz));
+            if dh > 0.42 && dh < 2.5 && limit(to) == to && w.clear(tx, tz, 0.3, top + 0.5, top + 1.8) && w.clear(p.pos.x, p.pos.z, 0.05, p.pos.y + 0.5, top + 1.5) && w.way_blocked(v3(p.pos.x, top + 1.3, p.pos.z), v3(tx, top + 1.3, tz)) < 0.0 {
+                self.mantle = Some(Mantle { t: 0.0, dur: 0.26 + dh * 0.13, from: p.pos, to }); self.slide_t = 0.0; self.audio.mantle(); return;
+            }
+        }
+        if p.pos.z < 58.0 && p.pos.x.abs().max(-p.pos.z) > 82.0 && w.floor_at(p.pos.x, p.pos.z, feet) < WATER_Y - 2.0 { p.pos.x = was.x; p.pos.z = was.z; } // behind the last houses there is earth to look at, but none to stand on
+        let fl = w.floor_at(p.pos.x, p.pos.z, feet);
+        if p.pos.y <= fl || (!was_air && p.vel.y <= 0.0 && p.pos.y - fl < 0.45) { // on the ground, also when it falls away under your feet
+            let (rise, run) = (fl - was.y, (p.pos.x - was.x).hypot(p.pos.z - was.z));
+            if !was_air && rise.abs() > run * 0.7 + 0.04 { self.step_off -= rise; } // a step, not a slope: ease the camera instead of popping
+            p.pos.y = fl;
+            if was_air && vy0 < -7.0 { self.land_dip = (vy0 * 0.014).clamp(-0.32, 0.0); self.trauma = (self.trauma + 0.08).min(1.0); self.audio.land(); }
+            p.vel.y = 0.0; p.on_ground = true;
+        } else if p.pos.y > fl + 0.05 { p.on_ground = false; }
+        let fits = |w: &World, q: Vec3| w.clear(q.x, q.z, 0.05, q.y + STEP + 0.02, q.y + tall - 0.02);
+        if !fits(w, p.pos) && fits(w, was) { // squeezed into one wall by another: you stay up where you were, and only move as far as you fit
+            p.pos = was; for r in [0.4, 0.25, 0.1] { let mut q = limit(was + v3(p.vel.x, 0.0, p.vel.z) * dt); w.push_out(&mut q, r, was.y, tall); if fits(w, q) { p.pos = q; break; } }
+            p.vel.y = 0.0; p.on_ground = true; self.step_off = off;
+        }
+        // in the water, or five seconds of trying to get out of a hole: back to where you last stood properly
+        if p.on_ground && w.nav.spot(p.pos, false).is_some() { self.safe = p.pos; self.jam = (p.pos, 0.0); }
+        else if p.pos.y < WATER_Y - 1.0 || self.jam.1 > 5.0 { p.pos = self.safe; p.vel = Vec3::ZERO; self.jam = (p.pos, 0.0); }
+        else if (p.pos.x - self.jam.0.x).hypot(p.pos.z - self.jam.0.z) > 1.2 { self.jam = (p.pos, 0.0); } else if trying && (p.pos.x - was.x).hypot(p.pos.z - was.z) < dt * 1.5 { self.jam.1 += dt; }
     }
     fn update_gun(&mut self, dt: f32, rdt: f32, inp: &Input) {
         self.fire_cool -= dt;
