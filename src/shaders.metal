@@ -644,7 +644,7 @@ fragment GumOut gum_fs(GumIn in [[stage_in]], constant Globals& G [[buffer(0)]],
     float3 H = normalize(V + L); float NoH = saturate(dot(N, H));
     spec += sun * (D_GGX(NoH, 0.1) * 0.016 + D_GGX(NoH, 0.3) * 0.03) * saturate(NoL);
     body += base * G.sunColor.w * (0.03 + 0.1 * edge);                    // after dark they keep a faint glow of their own, so they still read
-    float3 col = mix(body, refl, fres) + spec + base * U.params.z + U.color.w * float3(2.4);
+    float3 col = mix(body, refl, fres) + spec + base * U.params.z + U.color.w * (base * 2.6 + 0.25) * (0.45 + 0.9 * edge) / G.misc.z;   // hit: it lights up from inside, in its own colour
     for (int i = 0; i < 3; i++) if (length((p - U.eyes[i].xyz) / U.eyes[i].w) < 1.0) col = mix(float3(0.006), refl, fres * 0.6) + spec;
     col = applyFog(col, cam, rdw, o.lin, G);
     o.color = float4(col, 1.0); return o;

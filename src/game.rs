@@ -1031,8 +1031,8 @@ impl Game {
         let (over, mut tall) = (w.ceil_at(p.pos.x, p.pos.z, p.pos.y.max(was.y - STEP)), p.h + 0.08);
         if p.vel.y > 0.0 && p.pos.y > over - tall { p.pos.y = (over - tall).max(was.y); p.vel.y = 0.0; } // the head first: what is above you is a ceiling, not a wall that throws you out
         let feet = p.pos.y.max(was.y - STEP); tall = tall.min(over - feet - 0.01); // and however far you fall in one step, a floor is a floor
-        w.push_out(&mut p.pos, 0.4, feet, tall);
-        if w.last_hit.is_some() && trying && (was_air || reach) { // pushing into something with a ledge: grab the edge
+        w.push_out(&mut p.pos, 0.4, feet, tall); let held = w.last_hit.is_some() && trying;
+        if held && (was_air || reach) { // pushing into something with a ledge: grab the edge
             let (tx, tz) = (p.pos.x + wx, p.pos.z + wz); let top = w.floor_at(tx, tz, p.pos.y + 2.49 - STEP); let (dh, to) = (top - p.pos.y, v3(tx, top, tz));
             if dh > 0.42 && dh < 2.5 && limit(to) == to && w.clear(tx, tz, 0.3, top + 0.5, top + 1.8) && w.clear(p.pos.x, p.pos.z, 0.05, p.pos.y + 0.5, top + 1.5) && w.way_blocked(v3(p.pos.x, top + 1.3, p.pos.z), v3(tx, top + 1.3, tz)) < 0.0 {
                 self.mantle = Some(Mantle { t: 0.0, dur: 0.26 + dh * 0.13, from: p.pos, to }); self.slide_t = 0.0; self.audio.mantle(); return;
@@ -1056,7 +1056,7 @@ impl Game {
         let (q, j) = (p.pos, &mut self.jam);
         if p.on_ground && w.nav.spot(q, false).is_some() && w.clear(q.x, q.z, 0.2, q.y + 0.6, q.y + 1.0) { self.safe = q; *j = (q, 0.0); }
         else if q.y < WATER_Y - 1.0 || j.1 > 5.0 { p.pos = self.safe; p.vel = Vec3::ZERO; *j = (self.safe, 0.0); }
-        else if (q.x - j.0.x).hypot(q.z - j.0.z) > 4.0 { *j = (q, 0.0); } else if trying && (q.x - was.x).hypot(q.z - was.z) < dt * 1.5 { j.1 += dt; }
+        else if (q.x - j.0.x).hypot(q.z - j.0.z) > 4.0 { *j = (q, 0.0); } else if held && (q.x - was.x).hypot(q.z - was.z) < dt * 1.5 { j.1 += dt; }
     }
     fn update_gun(&mut self, dt: f32, rdt: f32, inp: &Input) {
         self.fire_cool -= dt;
@@ -1237,7 +1237,7 @@ impl Game {
     }
     fn draw_bear(&mut self, b: &Bear, glow: f32) {
         let pose = b.pose();
-        self.gummies.push(bear::gummy(&pose, lin(b.color), b.flash / 0.12 * 0.6 / b.s.max(1.0).powi(2), b.sun, glow));
+        self.gummies.push(bear::gummy(&pose, lin(b.color), b.flash / 0.12 * 0.6 / b.s.max(1.0), b.sun, glow));
         let s = b.scale_now();
         self.spheres.push([v3(b.pos.x, b.pos.y + (b.gy + 0.85) * s, b.pos.z).extend(0.62 * s), (lin(b.color) * 0.85 + 0.05).extend(0.0)]);
         if b.head {
